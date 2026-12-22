@@ -51,6 +51,9 @@ _ROMAN = ("I", "II", "III", "IV", "V", "VI", "VII")
 
 #: Below this pitch (E2 in Live's naming = 52) close intervals turn to mud.
 _LOW_LIMIT = 52
+#: Score gap (see detect_key) below which relative major/minor counts as undecided: the bonuses
+#: for the opening note (0.2) and the bass (up to 0.15) alone must not settle it silently.
+_RELATIVE_MARGIN = 0.3
 _MIN_OVERLAP = 0.125   # beats two notes must sound together to count as simultaneous
 
 
@@ -129,6 +132,23 @@ def _best_mode(weights: Sequence[float], tonic: int, family: Sequence[str]) -> t
         if cover > best_cover + 0.02:        # prefer the plain scale unless clearly better
             best, best_cover = mode, cover
     return best, best_cover
+
+
+def _relative_reading(weights: Sequence[float], ranked: Sequence[dict[str, Any]], tonic: int,
+                      mode: str) -> dict[str, Any] | None:
+    """The relative major/minor of ``tonic mode`` when the notes support it nearly as well.
+
+    Db major and Bb minor are the same seven notes; which one is home depends on emphasis the
+    histogram only hints at. Returns the ranked entry (``{"tonic", "mode", "score"}``) or None.
+    """
+    if mode not in ("major", "minor"):
+        return None
+    other = ((tonic + 9) % 12, "minor") if mode == "major" else ((tonic + 3) % 12, "major")
+    entries = {(c["tonic"], c["mode"]): c for c in ranked}
+    here, there = entries[(tonic, mode)], entries[other]
+    if weights[other[0]] <= 0 or here["score"] - there["score"] > _RELATIVE_MARGIN:
+        return None
+    return there
 
 
 def name_chord(weights: Sequence[float], bass_pc: int | None = None,
@@ -318,6 +338,7 @@ def analyze_parts(parts: Sequence[dict[str, Any]], beats_per_bar: float = 4.0,
     scale_pcs: set[int] = set()
     tonic = 0
     mode = "major"
+    relative = None
     if tonal:
         lowest_part = min(tonal, key=lambda p: sum(r[0] for r in p["rows"]) / len(p["rows"]))
         opening = [r for r in all_rows if r[1] <= all_rows[0][1] + 0.01]
@@ -333,6 +354,9 @@ def analyze_parts(parts: Sequence[dict[str, Any]], beats_per_bar: float = 4.0,
             mode, _cover = _best_mode(weights, tonic, family)
             margin = top["score"] - candidates[1]["score"] if len(candidates) > 1 else 1.0
             confidence = round(max(0.0, min(1.0, 0.5 * top["score"] + 2.5 * margin)), 2)
+            relative = _relative_reading(weights, candidates, tonic, mode)
+            if relative is not None:
+                confidence = min(confidence, 0.5)
         flats = (tonic, "minor" if mode in _MINOR_FAMILY else "major") in _FLAT_KEYS
         scale = SCALES.get(mode, SCALES["major"])
         scale_pcs = {(tonic + step) % 12 for step in scale}
@@ -343,7 +367,7 @@ def analyze_parts(parts: Sequence[dict[str, Any]], beats_per_bar: float = 4.0,
             result["key_candidates"] = [
                 {"name": f"{_pc_name(c['tonic'], flats)} {c['mode']}", "score": c["score"]}
                 for c in candidates[:3]]
-            if confidence < 0.35:
+            if confidence < 0.35 and relative is None:
                 suggestions.append(
                     "The key is ambiguous (few distinct notes or relative major/minor): trust "
                     "the bass note of the first/last chord, or pass key= to fix it.")
@@ -367,6 +391,7 @@ def analyze_parts(parts: Sequence[dict[str, Any]], beats_per_bar: float = 4.0,
                               len({c["name"] for c in chosen if c.get("name")}) + 1):
                 chosen = [{"at": c["at"], "bar": round(c["at"] / beats_per_bar + 1, 2),
                            "name": c["chord"]["name"],
+                           "root": c["chord"]["root"], "suffix": c["chord"]["suffix"],
                            "roman": _roman(c["chord"]["root"], c["chord"]["suffix"], tonic,
                                            scale),
                            "confidence": c["chord"]["confidence"],
@@ -388,6 +413,21 @@ def analyze_parts(parts: Sequence[dict[str, Any]], beats_per_bar: float = 4.0,
                 loop = romans[:size]
                 break
         result["progression"] = " ".join(loop)
+        if relative is not None:
+            other_tonic, other_mode = relative["tonic"], relative["mode"]
+            other_name = f"{_pc_name(other_tonic, flats)} {other_mode}"
+            named = [c for c in merged if c.get("name")][:len(loop)]
+            result["key"]["ambiguous"] = [{
+                "name": other_name, "score": relative["score"],
+                "progression": " ".join(_roman(c["root"], c["suffix"], other_tonic,
+                                               SCALES[other_mode]) for c in named)}]
+            suggestions.append(
+                f"{result['key']['name']} and {other_name} share all their notes and the "
+                "material fits both: decide by the chord that feels like home (ask the user) "
+                f"and pass key='{other_name}' to read it that way.")
+        for chord in merged:
+            chord.pop("root", None)
+            chord.pop("suffix", None)
 
         # ------------------------------------------------------------------ out of key
         outside: dict[tuple[str, int], dict[str, Any]] = {}

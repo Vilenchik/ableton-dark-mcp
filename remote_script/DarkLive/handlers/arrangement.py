@@ -502,6 +502,44 @@ def envelope_report(source, copy):
     return {"source": had, "copied": copied}, (ENVELOPES_LOST if had and not copied else None)
 
 
+class _LostEnvelopes(object):
+    """Collects the clip envelopes Live dropped while several clips were copied."""
+
+    def __init__(self, ctx):
+        self.ctx = ctx
+        self.parameters = {}
+        self.rows = []
+
+    def check(self, track_obj, source, copy, at):
+        _state, lost = envelope_report(source, copy)
+        if not lost:
+            return
+        path = self.ctx.path_of(source)
+        for row in self.rows:
+            if row["path"] == path:
+                row["at"].append(rnd(at))
+                return
+        from . import automation  # local: automation imports the clip handlers
+        name = compat.safe_getattr(track_obj, "name")
+        if id(track_obj) not in self.parameters:
+            self.parameters[id(track_obj)] = automation.track_parameters(self.ctx, track_obj)
+        rows = automation._envelope_rows(self.ctx, source, self.parameters[id(track_obj)])
+        self.rows.append({"track": name, "clip": compat.safe_getattr(source, "name"),
+                          "path": path, "at": [rnd(at)],
+                          "parameters": [{"name": r["name"], "device": r["device"]}
+                                         for r in rows]})
+
+    def report(self, result):
+        """Add ``envelopes_lost`` to ``result``; returns the note (or None)."""
+        if not self.rows:
+            return None
+        result["envelopes_lost"] = self.rows
+        return ("Live did not copy the clip envelopes of %d clip(s) (envelopes_lost: clip, "
+                "parameters, start times in beats) - these parameters stay constant in the "
+                "arrangement; read each envelope with automation.get and record it with "
+                "automation.record" % len(self.rows))
+
+
 def _source_and_destination(ctx, track, slot, clip, target_track):
     source = resolve_clip(ctx, track, slot, clip)
     destination = ctx.track(target_track) if target_track is not None else owner_track(source)
@@ -704,9 +742,12 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
     Returns:
         {"sections": [{"scene", "name", "start", "end", "start_bar", "length",
          "clips": n, "tracks": [names]}], "start", "end", "end_bar",
-         "placed": n, "note"?}
+         "placed": n, "envelopes_lost"?: [{"track", "clip", "path", "at": [beats],
+         "parameters": [{"name", "device"}]}], "note"?}
 
     Gotchas:
+        Live drops clip envelopes on tracks with devices: ``envelopes_lost``
+        lists every clip and parameter concerned, and where the copies start.
         Tracks without a clip in a scene stay empty in that section. Scene
         tempo/signature changes are not written to the arrangement. Empty
         scenes need an explicit length (else bad_args).
@@ -725,6 +766,7 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
     replace = as_bool(replace, "replace")
     first = cursor
     rows, notes, placed_total = [], [], 0
+    lost = _LostEnvelopes(ctx)
     for scene_index, scene, beats in items:
         sources = []
         for track_obj in chosen:
@@ -746,6 +788,7 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
         for track_obj, source in sources:
             placed, extra = _place(ctx, track_obj, source, cursor, beats, 1, replace)
             placed_total += len(placed)
+            lost.check(track_obj, source, placed[0] if placed else None, cursor)
             names.append(compat.safe_getattr(track_obj, "name"))
             notes.extend("%s: %s" % (compat.safe_getattr(track_obj, "name"), n) for n in extra
                          if not n.startswith("replaced"))
@@ -756,6 +799,9 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
         cursor += beats
     result = {"sections": rows, "start": rnd(first), "end": rnd(cursor),
               "end_bar": bar_beat(ctx, cursor), "placed": placed_total}
+    warning = lost.report(result)
+    if warning:
+        notes.insert(0, warning)
     if notes:
         result["note"] = "; ".join(notes[:10])
     return result
@@ -781,7 +827,8 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
     Returns:
         {"copied": n, "range": [start, end], "destination": [start, end],
          "tracks": [{"name", "clips": n}], "skipped"?: [{"track", "name",
-         "start_time", "reason"}]}
+         "start_time", "reason"}], "envelopes_lost"?: (see
+         arrangement.from_scenes), "note"?}
 
     Gotchas:
         Clips that start BEFORE the range are not copied (listed in
@@ -819,6 +866,7 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
                 continue
             plan.append((track_obj, candidate, clip_start, clip_end))
     copied, per_track = 0, {}
+    lost = _LostEnvelopes(ctx)
     if as_bool(replace, "replace"):
         for track_obj in chosen:
             _clear_starting_in(track_obj, target, target + span)
@@ -828,6 +876,7 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
                              track_obj.duplicate_clip_to_arrangement, candidate,
                              float(position))
         new_clip = _find_new_clip(track_obj, new_clip, position)
+        lost.check(track_obj, candidate, new_clip, position)
         if clip_end > finish + 1e-9:
             if _can_resize(new_clip):
                 resize_clip_to(new_clip, finish - clip_start)
@@ -842,6 +891,9 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
     result = {"copied": copied, "range": [rnd(begin), rnd(finish)],
               "destination": [rnd(target), rnd(target + span)],
               "tracks": [{"name": n, "clips": c} for n, c in per_track.items()]}
+    warning = lost.report(result)
+    if warning:
+        result["note"] = warning
     if skipped:
         result["skipped"] = skipped
     return result

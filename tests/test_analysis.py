@@ -178,3 +178,92 @@ def test_audio_tool_explains_a_file_locked_by_live(tcp_bridge, song, tmp_path, m
     assert "closed and reopened" in result["error"] and "Print 0001.wav" in result["error"]
     monkeypatch.undo()
     assert analysis_tool._locked(loop) is False
+
+
+# --------------------------------------------------------------------------- tempo
+
+def _pattern(np, bpm, hits, seconds=40.0, rate=22050, steps=16):
+    """A drum loop: ``hits`` = {instrument: {step: velocity}} on a grid of sixteenths."""
+    rng = np.random.default_rng(1)
+    out = np.zeros(int(seconds * rate))
+    t = np.arange(int(0.25 * rate)) / rate
+    noise = rng.standard_normal(len(t))
+    sounds = {"kick": np.sin(2 * np.pi * (50 * t + 3 * (1 - np.exp(-t * 30)))) * np.exp(-t * 14),
+              "snare": noise * np.exp(-t * 25), "hat": np.diff(noise, prepend=0) * np.exp(-t * 90)}
+    step = 60.0 / bpm / 4.0
+    for n in range(int(seconds / step)):
+        for name, where in hits.items():
+            level = where.get(n % steps, 0.0)
+            at = int(n * step * rate)
+            if level and at < len(out):
+                sound = sounds[name][:len(out) - at]
+                out[at:at + len(sound)] += level * sound
+    return out
+
+
+#: Halftime witch house: snare on 3, hats every three sixteenths — the pattern that read as 4/3.
+_HALFTIME = {"kick": {0: 1.0, 10: 0.7}, "snare": {8: 0.8},
+             "hat": {s: 0.6 for s in (0, 3, 6, 9, 12, 14)}}
+_FOUR = {"kick": {s: 1.0 for s in (0, 4, 8, 12)}, "snare": {4: 0.5, 12: 0.5},
+         "hat": {s: 0.4 for s in (2, 6, 10, 14)}}
+_BREAK = {"kick": {0: 1.0, 10: 1.0}, "snare": {4: 0.8, 12: 0.8, 7: 0.3},
+          "hat": {s: 0.4 for s in range(0, 16, 2)}}
+
+
+def _tempo_of(np, *args, **kwargs):
+    rate = 22050
+    return audio_analysis._tempo(
+        audio_analysis._onset_flux(_pattern(np, *args, **kwargs), rate), rate / 256.0)
+
+
+@pytest.mark.parametrize("bpm,hits", [
+    (66, _HALFTIME), (72, _HALFTIME), (85, _HALFTIME), (87, _HALFTIME), (101, _HALFTIME),
+    (70, _BREAK), (90, _BREAK), (120, _FOUR), (133, _FOUR), (150, _FOUR), (174, _BREAK)])
+def test_tempo_of_slow_halftime_and_fast_patterns(bpm, hits):
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("soundfile")
+    pytest.importorskip("pyloudnorm")
+    found = _tempo_of(np, bpm, hits)
+    readings = [found["bpm"]] + found.get("also_possible", [])
+    # half/double is a question of counting; 4/3, 3/2 ... would be a wrong tempo
+    assert any(abs(value / bpm - 1.0) < 0.01 for value in readings), found
+    if 80 <= bpm <= 150:
+        assert abs(found["bpm"] / bpm - 1.0) < 0.01, found
+
+
+def test_tempo_uses_the_whole_file_and_reports_ambiguity():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("soundfile")
+    pytest.importorskip("pyloudnorm")
+    # 60 s of bare dotted hats, then the beat: the intro alone does not decide
+    intro = _pattern(np, 87, {"hat": {s: 0.6 for s in (0, 3, 6, 9, 12, 14)}}, seconds=60.0)
+    body = _pattern(np, 87, _HALFTIME, seconds=120.0)
+    flux = audio_analysis._onset_flux(np.concatenate([intro, body]), 22050)
+    assert abs(audio_analysis._tempo(flux, 22050 / 256.0)["bpm"] - 87.0) < 0.9
+    # equally strong pulses of three and of four sixteenths: both tempos are offered
+    both = _tempo_of(np, 87, {"hat": {s: 0.5 for s in range(0, 48, 3)},
+                              "snare": {s: 1.0 for s in range(0, 48, 4)}}, steps=48)
+    assert both["ambiguous"] == "tempo" and both["confidence"] < 0.5
+    assert {round(c["bpm"]) for c in both["candidates"]} == {87, 116}
+    assert _tempo_of(np, 124, _FOUR).get("ambiguous") in (None, "half_or_double")
+    assert audio_analysis._tempo(np.zeros(5000), 86.0) == {}
+
+
+def test_relative_major_and_minor_are_reported_as_ambiguous():
+    """Db - Bbm - Fm - Gb: the same notes in Db major and Bb minor (trial build 3)."""
+    pad = (chord([61, 65, 68], 0, 8) + chord([58, 61, 65], 8, 8) + chord([53, 56, 60], 16, 8)
+           + chord([54, 58, 61], 24, 8))
+    result = theory.analyze_parts([{"name": "Pad", "notes": pad, "length": 32}])
+    names = {result["key"]["name"]} | {a["name"] for a in result["key"]["ambiguous"]}
+    assert names == {"Db major", "Bb minor"} and result["key"]["confidence"] <= 0.5
+    readings = {result["progression"], result["key"]["ambiguous"][0]["progression"]}
+    assert readings == {"I vi iii IV", "III i v VI"}
+    assert any("share all their notes" in text for text in result["suggestions"])
+    assert all("root" not in c and "suffix" not in c for c in result["chords"])
+    forced = theory.analyze_parts([{"name": "Pad", "notes": pad, "length": 32}],
+                                  key={"tonic": 10, "mode": "minor"})
+    assert "ambiguous" not in forced["key"] and forced["progression"] == "III i v VI"
+    plain = chord([60, 64, 67], 0) + chord([53, 57, 60], 4) + chord([55, 59, 62], 8) \
+        + chord([60, 64, 67], 12)
+    clear = theory.analyze_parts([{"name": "Pad", "notes": plain, "length": 16}])
+    assert clear["key"]["name"] == "C major" and "ambiguous" not in clear["key"]

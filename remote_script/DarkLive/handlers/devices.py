@@ -18,7 +18,8 @@ case-insensitive prefix), ``"master"`` or a LOM path such as
 
 Parameter values (``devices.set_parameter`` and friends):
 
-* a JSON number is the **internal** value in ``[min, max]`` (clamped);
+* a JSON number is the **internal** value in ``[min, max]`` (clamped; a number that only makes
+  sense as a displayed value, such as 35 for a 0..1 macro showing "35 %", is refused with a hint);
 * with ``normalized=True`` a number 0..1 is mapped onto ``[min, max]``;
 * a string is a **display value**: a ``value_items`` entry for quantized
   parameters (``"Saw"``, ``"On"``, ``"1/8"``), otherwise text as Live shows it
@@ -614,9 +615,15 @@ def _reading(text, unit):
     return None
 
 
+def tidy_unit(text):
+    """The unit part of a display without a doubled percent sign: some plug-ins send "80%" as
+    the value and "%" as its unit, which Live shows as "80% %" (Auto-Tune Pro's Wet-Dry Mix)."""
+    return re.sub(r"%(?:\s*%)+", "%", str(text).strip())
+
+
 def norm_display(text):
     """Normalise display text for exact comparison."""
-    text = re.sub(r"\s+", " ", str(text).strip().lower())
+    text = tidy_unit(re.sub(r"\s+", " ", str(text).strip().lower()))
     return re.sub(r"\s*/\s*", "/", text)
 
 
@@ -672,7 +679,7 @@ def parse_display(text):
         number = float(match.group(1))
     except ValueError:
         return None
-    unit_text = match.group(2).strip()
+    unit_text = tidy_unit(match.group(2))
     if unit_text.startswith("/"):
         denominator = re.match(r"^/\s*(\d+)$", unit_text)
         if denominator and int(denominator.group(1)):
@@ -939,6 +946,35 @@ def _numeric_search(param, samples, target, fmt=None):
     return middle
 
 
+def refuse_display_number(param, number):
+    """``bad_args`` when an out-of-range number is really a display value.
+
+    A JSON number is the internal value: 35 for a macro that runs 0..1 and *shows* 0..100 %
+    would be clamped to 100 %. When the parameter can display that number and it is not where
+    clamping lands (100 -> "100 %" is fine), say how to send it instead of clamping.
+    """
+    minimum = float(compat.safe_getattr(param, "min", 0.0))
+    maximum = float(compat.safe_getattr(param, "max", 1.0))
+    span = maximum - minimum
+    overshoot = max(minimum - number, number - maximum)
+    if span <= 0 or overshoot <= 0.01 * span or \
+            compat.safe_getattr(param, "is_quantized", False):
+        return
+    text = "%.10g" % number
+    try:
+        found = value_for_display(param, text)
+    except BridgeError:
+        return
+    edge = maximum if number > maximum else minimum
+    if abs(found - edge) <= 1e-6 * span:
+        return
+    raise BridgeError("bad_args", "%r: the number %s is outside the internal range %s..%s but "
+                      "reads like a displayed value - send it as text (%r, with the unit Live "
+                      "shows), or send the internal value %s"
+                      % (_name(param, "parameter"), text, num(minimum), num(maximum), text,
+                         num(found, 4)))
+
+
 def resolve_value(param, value, normalized=False):
     """Turn a JSON value into the internal value to write.
 
@@ -962,6 +998,7 @@ def resolve_value(param, value, normalized=False):
             outside = not 0.0 <= target <= 1.0
             target = minimum + max(0.0, min(1.0, target)) * (maximum - minimum)
             return _finish(target, "normalized", outside, minimum, maximum, quantized)
+        refuse_display_number(param, target)
     elif isinstance(value, str):
         text = value.strip()
         if not text:
@@ -2765,17 +2802,22 @@ def devices_properties(ctx, track=None, device=None, include_lists=False):
         {device: {path, name, class_name}, properties: [{name, value, writable,
          choices?: [names], value_name?}], sample_properties?: [...] (Simpler:
          the loaded Sample's warp/slicing settings, set them as
-         "sample.<name>"), actions: [method names for devices.action]}
+         "sample.<name>"), sidechain?: {source, channel, track?, enabled?}
+         (Compressor), actions: [method names for devices.action]}
 
     Gotchas:
         Discovered from Live's class at runtime (Live 12.4.5 names); an
         ``_index`` property takes the position in its ``choices``.  Enum
         properties show the enum names as choices.
     """
+    from . import routing  # local: routing imports tracks, which other handlers load first
     dev, path = resolve_device(ctx, track, device)
     rows, methods = device_properties(dev, bool(include_lists))
     data = {"device": device_brief(dev, path), "properties": rows,
             "actions": [m for m in methods if m not in _CURATED_METHODS]}
+    sidechain = routing.sidechain_state(ctx, dev)
+    if sidechain is not None:
+        data["sidechain"] = sidechain
     sample = compat.safe_getattr(dev, "sample")
     if sample is not None:
         sample_rows = device_properties(sample, False, "LomObject", _SAMPLE_SKIP)[0]

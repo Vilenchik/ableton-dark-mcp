@@ -362,11 +362,15 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
         Returns:
             {"sections": [{"scene", "name", "start", "end", "start_bar", "length", "clips",
-            "tracks"}], "start", "end", "end_bar", "placed", "note"?}
+            "tracks"}], "start", "end", "end_bar", "placed", "envelopes_lost"?: [{"track",
+            "clip", "path", "at": [beats], "parameters": [{"name", "device"}]}], "note"?}
 
         Gotchas: looping clips repeat inside their section, non-looping ones are repeated and
         cut. Tracks without a clip in a scene stay empty there. Scene tempo/signature changes are
-        not written. Check the result with `live_arrangement_overview`.
+        not written. Live drops clip envelopes on tracks with devices: `envelopes_lost` names
+        each clip, its parameters and where the copies start. Read an envelope with
+        `live_automation_get` and record it in real time with `live_automation_record`. Check
+        the result with `live_arrangement_overview`.
         """
         cmd = "arrangement.from_scenes"
         error = _unit_error(unit, cmd) or _position_error(start, "start", unit, cmd)

@@ -211,7 +211,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             points: [{"time": 0, "value": "-12 dB"}, {"time": "2.1.1", "value": 0.85}] or
                 [[time, value], ...] (max 2048). time = clip beats or "bars.beats.sixteenths";
                 value = internal number, display string ("-6 dB", "1.2 kHz", "25L", "50 %"),
-                value item ("Saw") or bool.
+                value item ("Saw") or bool. A macro or knob showing 0..100 % usually runs 0..1
+                inside: write "35 %" (or 0.35).
             track, slot / clip: The clip (session clips only).
             device: Device index/name/path to disambiguate `parameter`.
             mode: "step" (hold each value until the next point), "linear" (ramp between points,
@@ -235,7 +236,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         envelopes they already have (an arrangement copy may carry none), else
         "unsupported" — use live_automation_record for arrangement automation. Steps
         overwrite only their own range; other breakpoints stay unless clear=true. Out-of-range
-        values are clamped and counted. For LFOs/ramps prefer live_automation_shape.
+        values are clamped and counted, but a number that only fits what the parameter displays
+        (35 for a 0..1 macro) is refused with a hint. Text without a unit ("35") counts as
+        displayed when it is outside the internal range. For LFOs/ramps prefer live_automation_shape.
         """
         cmd = "automation.write"
         error = _param_error(parameter, cmd) or _clip_error(track, slot, clip, cmd) or \

@@ -411,3 +411,33 @@ def test_pad_channel_ambiguous_across_racks():
     with pytest.raises(BridgeError) as ambiguous:
         routing_module.match_channel(options, "kick", "channel")
     assert ambiguous.value.type == "bad_args"
+
+
+def test_sidechain_source_is_visible(bridge, song, ext):
+    """Trial build 3: the side-chain source was only readable through lom.get."""
+    ext.add_compressor(song.tracks[1])
+    ok(bridge, "routing.route", source="Drums", destination="Vocals", method="sidechain",
+       channel="Pre FX")
+    rows = dict((row["name"], row) for row in ok(bridge, "routing.summary")["tracks"])
+    assert rows["Vocals"]["sidechains"] == [
+        {"device": "Compressor", "path": "song.tracks[1].devices[1]", "source": "Drums",
+         "channel": "Pre FX", "track": "song.tracks[2]", "enabled": True}]
+    assert "sidechains" not in rows["Bass"]
+    shown = ok(bridge, "devices.properties", track="Vocals", device="Compressor")
+    assert shown["sidechain"] == {"source": "Drums", "channel": "Pre FX",
+                                  "track": "song.tracks[2]", "enabled": True}
+    assert "sidechain" not in ok(bridge, "devices.properties", track="Vocals", device=0)
+
+
+def test_lom_get_reads_routing_objects(bridge, song, ext):
+    ext.add_compressor(song.tracks[1])
+    ok(bridge, "routing.route", source="Drums", destination="Vocals", method="sidechain",
+       channel="Pre FX")
+    path = "song.tracks[1].devices[1]"
+    kind = ok(bridge, "lom.get", path=path, prop="input_routing_type")
+    assert kind == {"kind": "routing_type", "name": "Drums", "category": "track",
+                    "track": "song.tracks[2]"}
+    channel = ok(bridge, "lom.get", path=path, prop="input_routing_channel")
+    assert channel["kind"] == "routing_channel" and channel["name"] == "Pre FX"
+    listed = ok(bridge, "lom.get", path=path, prop="available_input_routing_channels")
+    assert [c["name"] for c in listed] and all(c["kind"] == "routing_channel" for c in listed)

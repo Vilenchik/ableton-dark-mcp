@@ -406,7 +406,8 @@ def parse_display(text):
     match = _NUMBER_RE.match(raw)
     if not match:
         return None
-    unit, scale = _UNITS.get(match.group(2).strip(), (match.group(2).strip(), 1.0))
+    unit_text = re.sub(r"%(?:\s*%)+", "%", match.group(2).strip())   # Auto-Tune: "80% %"
+    unit, scale = _UNITS.get(unit_text, (unit_text, 1.0))
     return float(match.group(1)) * scale, unit
 
 
@@ -490,12 +491,16 @@ def _bisect(lo, hi, test):
     return hi
 
 
-def native_value(param, value, normalized=False):
+def native_value(param, value, normalized=False, text_is_display=False):
     """JSON value -> ``(internal value, clamped)`` for ``param``.
 
     Numbers are internal values (``normalized=True``: 0..1 of min..max);
     booleans map to max/min; strings are display text ("-6 dB", "1.2 kHz",
     "25L", "50 %") or a value item ("Saw") for quantized parameters.
+
+    Text without a unit ("35") is an internal value when it lies in the parameter's range,
+    else a displayed one (a 0..1 macro showing 0..100 %); ``text_is_display`` makes it always
+    a displayed one, as in ``devices.set_parameters``.
     """
     low = float(compat.safe_getattr(param, "min", 0.0))
     high = float(compat.safe_getattr(param, "max", 1.0))
@@ -508,8 +513,17 @@ def native_value(param, value, normalized=False):
         if target != target or target in (float("inf"), float("-inf")):
             raise BridgeError("bad_args", "values must be finite numbers")
         if normalized:
+            # a little over the top is clamped (and counted); 35 is no fraction at all
+            if not -2.0 <= target <= 2.0 and target != 100.0:
+                raise BridgeError("bad_args", "%r: %.10g is no normalized value (0..1 of the "
+                                  "range) - send %.4g for a percentage, or the text Live shows "
+                                  "with its unit (\"35 %%\", \"800 Hz\")"
+                                  % (_name(param, "parameter"), target, target / 100.0))
             clamped = not 0.0 <= target <= 1.0
             target = low + max(0.0, min(1.0, target)) * (high - low)
+        else:
+            from . import devices as device_handlers
+            device_handlers.refuse_display_number(param, target)
     elif isinstance(value, str):
         text = value.strip()
         target = None
@@ -532,6 +546,12 @@ def native_value(param, value, normalized=False):
                 target = float(text)
             except ValueError:
                 target, clamped = value_for_display(param, text)
+            else:
+                if not quantized and (text_is_display or not low <= target <= high):
+                    try:
+                        target, clamped = value_for_display(param, text)
+                    except BridgeError:
+                        pass            # no readable display: clamped as an internal value
     else:
         raise BridgeError("bad_args", "values must be numbers, booleans or display strings, "
                           "got %s" % type(value).__name__)
@@ -554,11 +574,27 @@ class _Converter(object):
         self.quantized = bool(compat.safe_getattr(param, "is_quantized", False))
         self.low = float(compat.safe_getattr(param, "min", 0.0))
         self.high = float(compat.safe_getattr(param, "max", 1.0))
+        self.text_is_display = False
+
+    def prepare(self, values):
+        """Read unit-less texts the same way in one call: when one of them ("35") can only be
+        a displayed value, "1" next to it means 1 % as well, not the internal maximum."""
+        for value in values:
+            if not isinstance(value, str):
+                continue
+            try:
+                number = float(value)
+            except ValueError:
+                continue
+            if not self.low <= number <= self.high:
+                self.text_is_display = True
+        return self
 
     def __call__(self, value):
         key = (type(value).__name__, value)
         if key not in self.cache:
-            self.cache[key] = native_value(self.param, value, self.normalized)
+            self.cache[key] = native_value(self.param, value, self.normalized,
+                                           self.text_is_display)
         target, clamped = self.cache[key]
         if clamped:
             self.clamped += 1
@@ -778,12 +814,19 @@ def _write_result(ctx, clip, envelope, param, label, path, created, mode, steps,
     return result
 
 
+def _point_values(points):
+    """The values of well-formed points (malformed ones are reported by the parser)."""
+    return [p.get("value") if isinstance(p, dict) else p[1] for p in points
+            if isinstance(p, dict) or (isinstance(p, (list, tuple)) and len(p) == 2)]
+
+
 def _parse_points(clip, points, converter):
     if not isinstance(points, (list, tuple)) or not points:
         raise BridgeError("bad_args", "points must be a non-empty list of {time, value} or "
                           "[time, value]")
     if len(points) > _MAX_POINTS:
         raise BridgeError("bad_args", "at most %d points per call" % _MAX_POINTS)
+    converter.prepare(_point_values(points))
     parsed = {}
     for index, point in enumerate(points):
         if isinstance(point, dict):
@@ -1378,6 +1421,7 @@ def automation_shape(ctx, parameter, shape="sine", track=None, slot=None, clip=N
         timeline_clip = clip_obj
     span = finish - begin
     converter = _Converter(param, bool(normalized))
+    converter.prepare((low, high))
     low_value, high_value = converter(low), converter(high)
     if cycles is not None:
         if isinstance(cycles, bool) or not isinstance(cycles, (int, float)) or cycles <= 0:
@@ -1870,6 +1914,7 @@ def _record_points(ctx, converter, points, shape, start, end, low, high, period,
                               "or [time, value] (song beats or \"bars.beats.sixteenths\")")
         if len(points) > _MAX_POINTS:
             raise BridgeError("bad_args", "at most %d points" % _MAX_POINTS)
+        converter.prepare(_point_values(points))
         parsed = {}
         for index, point in enumerate(points):
             if isinstance(point, dict) and "time" in point and "value" in point:
@@ -1929,6 +1974,7 @@ def _record_points(ctx, converter, points, shape, start, end, low, high, period,
         rng = random.Random(used)
         extra["seed"] = used
     spacing = max(0.125, cycle_len / 16.0) if lfo else 0.25
+    converter.prepare((low, high))
     low_value, high_value = converter(low), converter(high)
     curve_points = shape_points(key, begin, finish, low_value, high_value, cycle_len,
                                 float(phase), spacing, float(duty), float(curve), rng)

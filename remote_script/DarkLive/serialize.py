@@ -73,6 +73,13 @@ SESSION_RECORD_STATUS = {0: "off", 1: "on", 2: "transition"}
 #: ``song.count_in_duration``.
 COUNT_IN = {0: "none", 1: "1 bar", 2: "2 bars", 3: "4 bars"}
 
+#: ``RoutingType.category`` (``Live.Track.RoutingTypeCategory``, verified on Live 12.4.5).
+ROUTING_CATEGORIES = {0: "external", 1: "rewire", 2: "resampling", 3: "main", 4: "track",
+                      5: "parent_group_track", 6: "none", 7: "other"}
+
+#: ``RoutingChannel.layout`` (``Live.Track.RoutingChannelLayout``).
+ROUTING_LAYOUTS = {0: "midi", 1: "mono", 2: "stereo"}
+
 #: ``simpler.playback_mode`` (``Live.SimplerDevice.PlaybackMode``).
 SIMPLER_PLAYBACK_MODES = {0: "classic", 1: "one_shot", 2: "slicing"}
 
@@ -194,6 +201,10 @@ def kind_of(obj):
         return "browser"
     if has(obj, "get_major_version"):
         return "application"
+    if has(obj, "display_name") and has(obj, "attached_object"):
+        return "routing_type"
+    if has(obj, "display_name") and has(obj, "layout"):
+        return "routing_channel"
     return None
 
 
@@ -780,6 +791,21 @@ def summarize_browser(browser, detail, ctx):
             "hotswap_target": path_for(hotswap, ctx) if hotswap is not None else None}
 
 
+def summarize_routing_type(option, detail, ctx):
+    """``track.input_routing_type`` and friends: what Live's routing menu shows."""
+    data = {"name": str(compat.safe_getattr(option, "display_name", "") or ""),
+            "category": _enum_name(compat.safe_getattr(option, "category"), ROUTING_CATEGORIES)}
+    attached = compat.safe_getattr(option, "attached_object")
+    if attached is not None and compat.has(attached, "mixer_device"):
+        data["track"] = path_for(attached, ctx)
+    return data
+
+
+def summarize_routing_channel(option, detail, ctx):
+    return {"name": str(compat.safe_getattr(option, "display_name", "") or ""),
+            "layout": _enum_name(compat.safe_getattr(option, "layout"), ROUTING_LAYOUTS)}
+
+
 def summarize_application(app, detail, ctx):
     """The Live application: version, edition and the focused view."""
     get = compat.safe_getattr
@@ -810,4 +836,6 @@ _SUMMARIZERS = {
     "browser_item": summarize_browser_item,
     "browser": summarize_browser,
     "application": summarize_application,
+    "routing_type": summarize_routing_type,
+    "routing_channel": summarize_routing_channel,
 }

@@ -16,14 +16,39 @@ Remote Script share one version number.
 - `live_serum_describe`: shows the oscillator type, its sample and root key, and density and grain
   length as Serum displays them. A preset with a Granular osc no longer reports an unused wavetable.
 
+- `live_chain_apply`: `new_track="return"` (or `"track_type": "return"` in the recipe) builds the
+  chain on a new return track.
+- `live_routing_summary` and `live_device_properties` show the side-chain source, tap and switch of a
+  Compressor, also inside racks. Live's API does not tell it for other devices.
+- `live_arrangement_from_scenes` and `live_arrangement_copy_range`: `envelopes_lost` lists the clips
+  and parameters whose envelopes Live did not copy into the arrangement, instead of losing them
+  without a word.
+- `live_theory_analyze`: `key.ambiguous` gives the relative major/minor reading with its progression
+  when the notes fit both (Db major / Bb minor); confidence is at most 0.5 then.
+- `live_audio_analyze`: `tempo.ambiguous` and `tempo.candidates` when another tempo fits nearly as well.
+
 ### Changed
 
+- A number outside a parameter's internal range that reads like a displayed value (35 for a macro
+  that runs 0..1 and shows 0..100 %) is refused with a hint in `live_automation_*`,
+  `live_device_set_parameter(s)` and `live_chain_apply`; it used to be clamped to the maximum. 100
+  still means the maximum. In automation, text without a unit (`"35"`) is a displayed value when it
+  is outside the internal range, as in `live_chain_apply`.
+- `live_lom_get` returns routing types and channels as objects (name, category or layout, track)
+  instead of a `<RoutingType Drums>` marker that looked like an error.
+- `live_clip_set(looping=true)` on an audio clip that never looped loops everything the clip played,
+  not Live's default first bar.
 - `live_serum_patch`: oscillator values out of Serum's range, unknown warp / loop / window names, an
   unknown `type` and a missing sample now fail before writing. Serum clamped or ignored them without a
   message. Warp names from Serum's menu work (`"FM (B)"`, `"Tape Sat."`, `"off"`).
 
 ### Fixed
 
+- `live_audio_analyze`: slow and halftime tracks with dotted hats read as 4/3 of the tempo (116 for
+  87 BPM). The tempo now has to fit the whole beat grid from 1/16 to two bars, and the whole file is
+  used instead of the first 90 seconds.
+- Values of parameters that show a doubled unit, such as Auto-Tune's Wet-Dry Mix (`"80% %"`), can be
+  set as `"80%"`.
 - `live_serum_patch`: `"-inf dB"` (env sustain, levels) was written as a string, and Serum
   silently loaded the whole patch as Init. It is 0 now. Every kParam is checked before writing:
   a string or NaN where Serum needs a number fails with its path instead of a silent Init.

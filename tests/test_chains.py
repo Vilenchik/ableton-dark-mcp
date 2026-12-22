@@ -172,3 +172,16 @@ def test_properties_are_set_before_params(tcp_bridge, song):
         {"use": 0, "properties": {"no_such_property": 1}}])
     assert bad["ok"] is False and "properties" in bad["problems"][0]
     assert "properties_error" in bad["steps"][0]
+
+
+def test_new_return_track(tcp_bridge, song):
+    _APP.bridge.switch(host="127.0.0.1", port=tcp_bridge.port, token="")
+    before, tracks = len(song.return_tracks), len(song.tracks)
+    result = tool("live_chain_apply", new_track="return", track_name="LB Hall",
+                  recipe=["Reverb", {"device": "Utility", "params": {"Gain": "-3 dB"}}])
+    assert result["created_track"]["type"] == "return", result
+    assert result["track"] == "song.return_tracks[%d]" % before
+    assert len(song.return_tracks) == before + 1 and len(song.tracks) == tracks
+    assert [d.name for d in song.return_tracks[before].devices] == ["Reverb", "Utility"]
+    plan, problems = normalize_recipe({"track_type": "return", "devices": ["Reverb"]})
+    assert problems == [] and plan["track_type"] == "return"

@@ -1037,6 +1037,32 @@ def clips_stop(ctx, track=None, slot=None, clip=None, quantized=True):
     return {"stopped": "all"}
 
 
+def _keep_region(ctx, clip, before, changed, requested, notes):
+    """After switching an audio clip's loop on: loop what it played before.
+
+    Live keeps a separate loop brace per clip and brings it back with the switch. A clip that
+    never looped (an imported file) has a brace of one bar at its start, so a 258-beat file
+    would shrink to 4 beats. That untouched brace is replaced by the region the clip played;
+    a brace somebody placed stays, with a note.
+    """
+    start, end = clip_region(clip)
+    span, new_span = before[1] - before[0], end - start
+    if abs(span - new_span) < 1e-6 and abs(start - before[0]) < 1e-6:
+        return
+    default = max(4.0, beats_per_bar(ctx.song))
+    if new_span < span and new_span <= default + 1e-6 and abs(start - before[0]) < 1e-6:
+        _set_ordered(clip, "loop_start", "loop_end", before[0], before[1], "loop")
+        changed.append("loop_end")
+        requested["loop_end"] = before[1]
+        notes.append("the loop now covers everything the clip played (%s beats); Live would "
+                     "have looped only the first %s - pass length or loop_end for a shorter loop"
+                     % (rnd(span), rnd(new_span)))
+    else:
+        notes.append("Live brought back this clip's earlier loop %s..%s (it played %s..%s "
+                     "before) - pass loop_start / loop_end to change it"
+                     % (rnd(start), rnd(end), rnd(before[0]), rnd(before[1])))
+
+
 @command("clips.set", mutating=True,
          doc="Change clip properties: name, colour, loop, markers, length, launch, audio")
 def clips_set(ctx, track=None, slot=None, clip=None, name=None, color_index=None, color=None,
@@ -1052,7 +1078,9 @@ def clips_set(ctx, track=None, slot=None, clip=None, name=None, color_index=None
         name: new name.  color_index: 0..69.  color: "#RRGGBB", 0xRRGGBB, [r, g, b],
             a palette index 0..69 or a colour name ("red").
         muted: clip activator off (true) / on (false).
-        looping: loop switch.
+        looping: loop switch. Switched on for an audio clip that never looped
+            (and without length / loop_start / loop_end), the loop covers
+            everything the clip played, not Live's default one bar.
         loop_start, loop_end, start_marker, end_marker, position: in ``unit``
             (beats default; with unit="bars" they are 1-based bar numbers).
             Pairs are written in a safe order, so moving a loop later works.
@@ -1082,7 +1110,7 @@ def clips_set(ctx, track=None, slot=None, clip=None, name=None, color_index=None
 
     Returns:
         {"changed": [names], "clip": {full summary}, "adjusted"?: {prop: value
-        Live actually kept}} — ``adjusted`` appears when Live moved or ignored
+        Live actually kept}, "note"?} — ``adjusted`` appears when Live moved or ignored
         a requested position (e.g. clamped to the clip's content).
 
     Gotchas:
@@ -1140,9 +1168,17 @@ def clips_set(ctx, track=None, slot=None, clip=None, name=None, color_index=None
                                      ", ".join(serialize.WARP_MODES.get(m, str(m))
                                                for m in allowed)))
         put("warp_mode", mode)
-    if looping is not None:
-        put("looping", as_bool(looping, "looping"))
     requested = {}
+    notes = []
+    if looping is not None:
+        wanted = as_bool(looping, "looping")
+        before = None
+        if wanted and not is_midi and not compat.safe_getattr(obj, "looping", False) and \
+                all(v is None for v in (loop_start, loop_end, length, position)):
+            before = clip_region(obj)
+        put("looping", wanted)
+        if before is not None:
+            _keep_region(ctx, obj, before, changed, requested, notes)
     if position is not None:
         value = to_beats(ctx, position, unit, "position", position=True)
         put("position", value)
@@ -1237,6 +1273,8 @@ def clips_set(ctx, track=None, slot=None, clip=None, name=None, color_index=None
             adjusted[prop] = rnd(actual)
     if adjusted:
         result["adjusted"] = adjusted
+    if notes:
+        result["note"] = "; ".join(notes)
     return result
 
 

@@ -104,7 +104,11 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
         Returns:
             {"tracks": [{name, path, type, in: "Ext. In | 1/2", out: "Main", monitoring,
-            arm?}]} — `in`/`out` are null where the track has none.
+            arm?, sidechains?: [{device, path, source, channel, track?, enabled?}]}]} —
+            `in`/`out` are null where the track has none.
+
+        Gotchas: `sidechains` shows Compressors only (also inside racks) — Live's API does not
+        tell the side-chain source of Gate, Auto Filter, Glue Compressor or plug-ins.
         """
         return bridge_call(bridge, "routing.summary",
                            {"include_returns": include_returns, "include_master": include_master})

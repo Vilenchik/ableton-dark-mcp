@@ -1082,3 +1082,54 @@ def test_record_refuses_when_playback_starts_after_the_range(bridge, song):
     status = run(bridge, "automation.record_status")
     assert status["phase"] == "failed" and "after the range" in status["error"]
     assert status["writes"] == 0
+
+
+# --------------------------------------------------------------------------
+# a number or text meant as a displayed value (trial build 3: macro 35 of 0..100)
+# --------------------------------------------------------------------------
+
+def percent_parameter(song, name="Depth Knob", fmt="%d %%"):
+    device = operator(song)
+    param = EXT.DisplayParameter(name, lambda value: fmt % round(100 * value), 0.0, 1.0, 0.5,
+                                 device)
+    device._parameters.append(param)
+    return param
+
+
+def test_display_numbers_are_not_clamped_silently(bridge, song):
+    macro = percent_parameter(song)
+    message = fail(bridge, "automation.write", track=0, slot=0, parameter="Depth Knob",
+                   points=[[0, 35], [2, 70]])
+    assert message["type"] == "bad_args" and "'35'" in message["message"]
+    message = fail(bridge, "devices.set_parameter", track=0, device="Operator",
+                   parameter="Depth Knob", value=35)
+    assert message["type"] == "bad_args" and "0.35" in message["message"]
+    for points in ([[0, "35"], [2, "1"]], [[0, "35 %"], [2, "1 %"]]):
+        result = run(bridge, "automation.write", track=0, slot=0, parameter="Depth Knob",
+                     points=points)
+        assert "clamped" not in result
+        env = envelope(song, macro)
+        assert env.value_at_time(0.5) == pytest.approx(0.35, abs=0.006)
+        assert env.value_at_time(2.5) == pytest.approx(0.01, abs=0.006)
+    # calls that worked keep working: internal numbers, numeric text in range, 100 = the maximum
+    run(bridge, "automation.write", track=0, slot=0, parameter="Depth Knob",
+        points=[[0, 0.25], [1, "0.75"], [2, 100]])
+    env = envelope(song, macro)
+    assert [env.value_at_time(t) for t in (0.5, 1.5, 2.5)] == [0.25, 0.75, 1.0]
+    wave = run(bridge, "automation.shape", track=0, slot=0, parameter="Depth Knob", shape="ramp_up",
+               low="1 %", high="70 %")
+    assert wave["values"]["min"] < 0.03 and wave["values"]["max"] <= 0.71
+    # shapes take 0..1 by default: 70 is refused, not drawn as the maximum
+    message = fail(bridge, "automation.shape", track=0, slot=0, parameter="Depth Knob",
+                   shape="ramp_up", low=0, high=70)
+    assert message["type"] == "bad_args" and "0.7" in message["message"]
+
+
+def test_doubled_percent_sign(bridge, song):
+    """Auto-Tune Pro shows its Wet-Dry Mix as "80% %"."""
+    param = percent_parameter(song, "Wet-Dry Mix", "%d%% %%")
+    for text in ("80%", "80 %", "80% %", "80"):
+        result = run(bridge, "devices.set_parameter", track=0, device="Operator",
+                     parameter="Wet-Dry Mix", value=text)
+        assert result["display"] == "80% %", text
+        assert automation_module.native_value(param, text)[0] == pytest.approx(0.8, abs=0.006)

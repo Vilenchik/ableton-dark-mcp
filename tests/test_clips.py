@@ -662,3 +662,25 @@ def test_new_clip_tools(mcp):
         _t, data = call_tool(app, name, args)
         assert isinstance(data, dict) and data.get("type") == "bad_args", (name, data)
     assert len(fake.requests) == count
+
+
+def test_looping_an_imported_file_keeps_its_length(bridge, song):
+    """Trial build 3: a 258-beat file shrank to Live's default one-bar loop."""
+    clip = song.tracks[1].clip_slots[0].clip
+    run(bridge, "clips.set", track="Vocals", slot=0, looping=False)
+    clip._loop_start, clip._loop_end = 0.0, 258.0
+    clip._start_marker, clip._end_marker = 0.0, 258.0
+    clip._looped_brace = (0.0, 4.0)
+    result = run(bridge, "clips.set", track="Vocals", slot=0, looping=True)
+    assert (clip.looping, clip.loop_start, clip.loop_end) == (True, 0.0, 258.0)
+    assert result["clip"]["length"] == 258.0 and "258" in result["note"]
+    # a loop somebody placed comes back as Live keeps it, with a note
+    run(bridge, "clips.set", track="Vocals", slot=0, loop_start=16, loop_end=32)
+    run(bridge, "clips.set", track="Vocals", slot=0, looping=False)
+    again = run(bridge, "clips.set", track="Vocals", slot=0, looping=True)
+    assert (clip.loop_start, clip.loop_end) == (16.0, 32.0) and "earlier loop" in again["note"]
+    # an explicit length wins
+    run(bridge, "clips.set", track="Vocals", slot=0, looping=False)
+    clip._looped_brace = (0.0, 4.0)
+    short = run(bridge, "clips.set", track="Vocals", slot=0, looping=True, length=8)
+    assert clip.loop_end == 8.0 and "note" not in short

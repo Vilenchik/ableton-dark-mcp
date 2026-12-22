@@ -155,39 +155,123 @@ def _stft(mono: Any, rate: int, nperseg: int, hop: int) -> tuple[Any, Any]:
     return freqs, np.abs(spec)
 
 
-def _tempo(magnitudes: Any, rate: int, hop: int) -> dict[str, Any]:
-    """Tempo from the spectral-flux onset envelope (autocorrelation, prior around 120 BPM)."""
+#: Tempo search: range (BPM), step between candidates and the preference curve (centre BPM, width
+#: in octaves) that decides between a tempo and its half/double.
+_TEMPO_RANGE = (55.0, 200.0)
+_TEMPO_STEP = 0.0025
+_TEMPO_PRIOR = (120.0, 0.85)
+#: Pulse levels of the beat grid, in beats: 1/16 note ... two bars of 4/4.
+_PULSE_LEVELS = (0.25, 0.5, 1.0, 2.0, 4.0, 8.0)
+_TEMPO_WINDOW = 30.0
+#: A rival at least this strong (relative to the best tempo) makes the answer ambiguous.
+_TEMPO_RIVAL = 0.8
+
+
+def _onset_flux(mono: Any, rate: int, hop: int = 256, chunk_seconds: float = 60.0) -> Any:
+    """Spectral-flux onset envelope of a whole file, one value per ``hop`` samples (computed in
+    chunks, so a ten-minute file does not need its spectrogram in memory)."""
     np, _signal, _sf, _pyln = _deps()
-    if magnitudes.shape[1] < 64:
+    nperseg = 1024
+    step = max(1, int(chunk_seconds * rate) // hop) * hop
+    parts = []
+    for start in range(0, len(mono), step):
+        # nperseg overlapping samples: frames (and their differences) continue across chunks
+        chunk = mono[start:start + step + nperseg]
+        if len(chunk) < nperseg + hop:
+            break
+        _freqs, mags = _stft(chunk, rate, nperseg, hop)
+        logmag = np.log1p(100.0 * mags)
+        parts.append(np.sum(np.maximum(np.diff(logmag, axis=1), 0.0), axis=0)[:step // hop])
+    return np.concatenate(parts) if parts else np.zeros(0)
+
+
+def _pulse_correlation(flux: Any, frame_rate: float) -> Any:
+    """Mean normalised autocorrelation of the onset envelope over 30 s windows.
+
+    Each window counts the same, so a loud section does not outvote the rest of the track and
+    a break does not blur the grid. Returns None without any onsets."""
+    np, _signal, _sf, _pyln = _deps()
+    size = int(_TEMPO_WINDOW * frame_rate)
+    longest = int(max(_PULSE_LEVELS) * 60.0 / _TEMPO_RANGE[0] * frame_rate) + 2
+    smooth = max(3, int(frame_rate))
+    total, count = np.zeros(longest), 0
+    for start in range(0, max(1, len(flux) - size // 2), size):
+        part = np.asarray(flux[start:start + size], dtype=np.float64)
+        if len(part) < 2 * smooth or not np.any(part):
+            continue
+        # subtract the local level: swells and fades are not rhythm
+        level = np.convolve(part, np.ones(smooth), "same") / np.convolve(
+            np.ones(len(part)), np.ones(smooth), "same")
+        part = part - level
+        n = len(part)
+        corr = np.fft.irfft(np.abs(np.fft.rfft(part, 2 * n)) ** 2)[:n]
+        if corr[0] <= 0:
+            continue
+        corr = corr / corr[0] * (n / np.maximum(n - np.arange(n), 0.25 * n))
+        total[:min(n, longest)] += corr[:longest]
+        count += 1
+    return total / count if count else None
+
+
+def _tempo(flux: Any, frame_rate: float) -> dict[str, Any]:
+    """Tempo from the onset envelope: the beat whose whole grid (1/16 ... two bars) repeats.
+
+    A single autocorrelation peak is not enough: dotted hats and tresillo patterns repeat every
+    3/16 or 3/8, which alone reads as 4/3 of the tempo. Those pulses do not line up with the
+    sixteenths and the bars, the real beat does.
+    """
+    np, _signal, _sf, _pyln = _deps()
+    if len(flux) < 64:
         return {}
-    logmag = np.log1p(100.0 * magnitudes)
-    flux = np.sum(np.maximum(np.diff(logmag, axis=1), 0.0), axis=0)
-    flux = flux - np.mean(flux)
-    if not np.any(flux):
+    corr = _pulse_correlation(flux, frame_rate)
+    if corr is None:
         return {}
-    frame_rate = rate / float(hop)
-    corr = np.correlate(flux, flux, mode="full")[len(flux) - 1:]
-    corr = corr / (corr[0] or 1.0)
-    lags = np.arange(1, len(corr))
-    bpms = 60.0 * frame_rate / lags
-    valid = (bpms >= 60) & (bpms <= 200)
-    if not np.any(valid):
+    usable = 0.75 * min(len(flux), int(_TEMPO_WINDOW * frame_rate))
+
+    def grid_score(bpms: Any) -> Any:
+        lags = 60.0 * frame_rate / bpms
+        score, levels = np.zeros(len(bpms)), np.zeros(len(bpms))
+        for level in _PULSE_LEVELS:
+            fits = lags * level <= usable       # short loops do not reach the long levels
+            score += np.where(fits, np.interp(lags * level, np.arange(len(corr)), corr), 0.0)
+            levels += fits
+        return score / np.maximum(levels, 1.0)
+
+    bpms = np.exp(np.arange(math.log(_TEMPO_RANGE[0]), math.log(_TEMPO_RANGE[1]), _TEMPO_STEP))
+    centre, width = _TEMPO_PRIOR
+    score = grid_score(bpms) * np.exp(-0.5 * (np.log2(bpms / centre) / width) ** 2)
+    peaks = [i for i in range(len(score)) if score[i] > 0
+             and (i == 0 or score[i] >= score[i - 1])
+             and (i == len(score) - 1 or score[i] > score[i + 1])]
+    peaks.sort(key=lambda i: -score[i])
+    if not peaks:
         return {}
-    prior = np.exp(-0.5 * (np.log2(bpms / 120.0) / 0.9) ** 2)
-    score = corr[1:] * prior
-    best = int(np.argmax(np.where(valid, score, -np.inf)))
-    # parabolic refinement of the autocorrelation peak
-    lag = float(lags[best])
-    if 0 < best < len(score) - 1:
-        a, b, c = corr[best], corr[best + 1], corr[best + 2]
-        shift = 0.5 * (a - c) / (a - 2 * b + c) if (a - 2 * b + c) else 0.0
-        lag += max(min(shift, 0.5), -0.5)
-    bpm = float(60.0 * frame_rate / lag)
-    strength = float(corr[best + 1])
-    result = {"bpm": round(bpm, 1), "confidence": round(max(0.0, min(1.0, strength * 2.5)), 2)}
+
+    def refine(value: float) -> float:
+        fine = value * np.linspace(1 - 1.5 * _TEMPO_STEP, 1 + 1.5 * _TEMPO_STEP, 31)
+        return round(float(fine[int(np.argmax(grid_score(fine)))]), 1)
+
+    best = peaks[0]
+    top, bpm = float(score[best]), refine(float(bpms[best]))
+    rivals = [(refine(float(bpms[i])), float(score[i]) / top) for i in peaks[1:]
+              if abs(bpms[i] / bpms[best] - 1.0) > 0.03]
+    octave = [any(abs(value / (bpm * factor) - 1.0) < 0.02 for factor in (0.5, 2.0))
+              for value, _share in rivals]
+    # half/double time is a matter of counting; any other rival questions the tempo itself
+    other = max([share for (_value, share), same in zip(rivals, octave) if not same] or [0.0])
+    result: dict[str, Any] = {
+        "bpm": bpm,
+        "confidence": round(min(1.0, top * 4.0) * max(0.0, min(1.0, 3.0 * (1.0 - other))), 2)}
     alternatives = [round(v, 1) for v in (bpm / 2.0, bpm * 2.0) if 50 <= v <= 220]
     if alternatives:
         result["also_possible"] = alternatives
+    close = [(value, share, same) for (value, share), same in zip(rivals, octave)
+             if share >= _TEMPO_RIVAL][:3]
+    if close:
+        result["ambiguous"] = "tempo" if any(not same for _v, _s, same in close) \
+            else "half_or_double"
+        result["candidates"] = [{"bpm": bpm, "score": 1.0}] + [
+            {"bpm": value, "score": round(share, 2)} for value, share, _same in close]
     return result
 
 
@@ -317,8 +401,7 @@ def analyze_file(path: str, start: float = 0.0, duration: float | None = None,
         small = signal.resample_poly(mono, _ANALYSIS_RATE // factor, rate // factor) \
             if rate != _ANALYSIS_RATE else mono
         if seconds >= 4.0:
-            _freqs, mags = _stft(small, _ANALYSIS_RATE, 1024, 256)
-            tempo = _tempo(mags[:, :int(90 * _ANALYSIS_RATE / 256)], _ANALYSIS_RATE, 256)
+            tempo = _tempo(_onset_flux(small, _ANALYSIS_RATE), _ANALYSIS_RATE / 256.0)
             if tempo:
                 result["tempo"] = tempo
         freqs, mags = _stft(small, _ANALYSIS_RATE, 8192, 2048)

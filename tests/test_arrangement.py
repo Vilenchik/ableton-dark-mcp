@@ -622,3 +622,27 @@ def test_envelopes_survive_on_a_track_without_devices(bridge, song):
         assert track["name"] == "Empty"
     finally:
         uninstall()
+
+
+def test_sections_and_ranges_list_the_lost_envelopes(bridge, song):
+    """from_scenes / copy_range name every clip and parameter whose envelope Live dropped."""
+    import Live
+    from live_stub_ext import arrangement_live
+    uninstall = arrangement_live.install(Live, copy_envelopes="without_devices")
+    try:
+        for parameter in ("Volume", "Filter Freq"):
+            run(bridge, "automation.write", track="Bass", slot=0, parameter=parameter,
+                points=[[0, 0.3], [2, 0.9]], normalized=True)
+        result = run(bridge, "arrangement.from_scenes",
+                     sections=[{"scene": "Intro", "bars": 2, "repeat": 2}, {"scene": "Verse"}],
+                     start=17, unit="bars")
+        assert len(result["envelopes_lost"]) == 1            # Drums / Vocals have no envelopes
+        lost = result["envelopes_lost"][0]
+        assert (lost["track"], lost["clip"], lost["at"]) == ("Bass", "Bass Loop", [64.0, 72.0])
+        assert sorted(p["name"] for p in lost["parameters"]) == ["Filter Freq", "Track Volume"]
+        assert "envelopes_lost" in result["note"] and "automation.record" in result["note"]
+    finally:
+        uninstall()
+    clean = run(bridge, "arrangement.from_scenes", sections=["Intro"], tracks=["Drums"],
+                start=65, unit="bars")
+    assert "envelopes_lost" not in clean

@@ -15,13 +15,13 @@ are accepted).
 """
 
 from .. import compat
+from .. import serialize
 from ..registry import BridgeError, command
 from .tracks import resolve_track, track_kind
 
 #: RoutingTypeCategory (verified on Live 12.4.5).
-CATEGORIES = {0: "external", 1: "rewire", 2: "resampling", 3: "main", 4: "track",
-              5: "parent_group_track", 6: "none", 7: "other"}
-LAYOUTS = {0: "midi", 1: "mono", 2: "stereo"}
+CATEGORIES = serialize.ROUTING_CATEGORIES
+LAYOUTS = serialize.ROUTING_LAYOUTS
 MONITORING = {0: "in", 1: "auto", 2: "off"}
 _MONITORING_NAMES = {"in": 0, "input": 0, "auto": 1, "automatic": 1, "off": 2, "none": 2}
 _ALIASES = {"master": "main", "main": "master"}
@@ -351,9 +351,15 @@ def routing_summary(ctx, include_returns=True, include_master=True):
 
     Returns:
         {"tracks": [{name, path, type, in: "All Ins | All Channels", out:
-        "Main", monitoring, arm?}]} — ``in``/``out`` are null where a track has
-        none.
+        "Main", monitoring, arm?, sidechains?: [{device, path, source, channel,
+        track?, enabled?}]}]} — ``in``/``out`` are null where a track has none.
+
+    Gotchas:
+        ``sidechains`` lists the devices whose side-chain source the API can
+        read: Compressor only (Live 12.4), also inside racks. A side-chain on
+        Gate, Auto Filter, Glue Compressor or a plug-in is not visible.
     """
+    from . import devices as device_handlers
     song = ctx.song
     tracks = list(song.tracks)
     if include_returns:
@@ -372,6 +378,14 @@ def routing_summary(ctx, include_returns=True, include_master=True):
         row["monitoring"] = monitoring_of(track)
         if compat.safe_getattr(track, "can_be_armed", False):
             row["arm"] = bool(compat.safe_getattr(track, "arm", False))
+        sidechains = []
+        for device, path, _depth in device_handlers.iter_devices(track, row["path"]):
+            state = sidechain_state(ctx, device)
+            if state is not None:
+                sidechains.append(dict({"device": compat.safe_getattr(device, "name"),
+                                        "path": path}, **state))
+        if sidechains:
+            row["sidechains"] = sidechains
         rows.append(row)
     return {"tracks": rows}
 
@@ -407,6 +421,24 @@ def sidechain_prefix(obj):
         if compat.has(obj, "available_%s_routing_types" % prefix):
             return prefix
     return None
+
+
+def sidechain_state(ctx, device):
+    """``{source, channel, track?, enabled?}`` of a side-chain capable device, else ``None``."""
+    prefix = sidechain_prefix(device)
+    if prefix is None:
+        return None
+    current = _current(device, prefix) or {}
+    state = {"source": current.get("type"), "channel": current.get("channel")}
+    attached = compat.safe_getattr(compat.safe_getattr(device, "%s_routing_type" % prefix),
+                                   "attached_object")
+    if attached is not None and compat.has(attached, "mixer_device"):
+        state["track"] = ctx.path_of(attached)
+    for parameter in compat.safe_getattr(device, "parameters", ()) or ():
+        if str(compat.safe_getattr(parameter, "name", "")).lower() in _SIDECHAIN_SWITCHES:
+            state["enabled"] = float(compat.safe_getattr(parameter, "value", 0.0) or 0.0) > 0
+            break
+    return state
 
 
 def _sidechain_device(ctx, track, device):

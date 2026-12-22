@@ -50,7 +50,7 @@ def normalize_recipe(recipe: Any) -> tuple[dict[str, Any], list[str]]:
     """Return ``({name?, track_type?, track_name?, steps}, problems)`` for a recipe.
 
     A recipe is a list of steps or a dict with ``devices`` (or ``steps``) and optional
-    ``name``, ``track_type`` ("midi"/"audio"), ``track_name``. A step is a dict; a bare string
+    ``name``, ``track_type`` ("midi"/"audio"/"return"), ``track_name``. A step is a dict; a bare string
     is short for ``{"device": "<name>"}``.
     """
     problems: list[str] = []
@@ -71,8 +71,8 @@ def normalize_recipe(recipe: Any) -> tuple[dict[str, Any], list[str]]:
     if not isinstance(raw_steps, list) or not raw_steps:
         return {**meta, "steps": []}, problems + ["recipe has no devices"]
     track_type = meta.get("track_type")
-    if track_type is not None and track_type not in ("midi", "audio"):
-        problems.append("recipe: track_type must be 'midi' or 'audio'")
+    if track_type is not None and track_type not in ("midi", "audio", "return"):
+        problems.append("recipe: track_type must be 'midi', 'audio' or 'return'")
     steps = []
     for number, raw in enumerate(raw_steps, 1):
         step = {"device": raw} if isinstance(raw, str) else raw
@@ -258,8 +258,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         """Build a device chain on a track from a recipe in one call: load each device in
         order, set its parameters in Live's units, turn on side-chains, report what failed.
 
-        Recipe = a list of steps, or {"name", "track_type"?: "midi"|"audio", "track_name"?,
-        "devices": [steps]}. A step (a bare string = {"device": name}):
+        Recipe = a list of steps, or {"name", "track_type"?: "midi"|"audio"|"return",
+        "track_name"?, "devices": [steps]}. A step (a bare string = {"device": name}):
             - where it comes from — exactly one of:
               "device": built-in Live device ("EQ Eight", "Saturator", "Compressor", "Roar",
                 "Wavetable" ...; a non-native name falls back to a browser search),
@@ -281,7 +281,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
               Simpler "playback_mode"; Hybrid Reverb "ir_category_index" (category before
               the item that depends on it; all validated by Live before anything is written);
             - "params": {parameter: value} — values as in live_device_set_parameters:
-              display text "-6 dB", "800 Hz", "30 %", "25L", item names "Low Pass", numbers;
+              display text "-6 dB", "800 Hz", "30 %", "25L", item names "Low Pass", numbers
+              (internal values: a 0..1 macro takes "35 %" or 0.35, the number 35 is refused);
             - "normalized": true = numbers are 0..1 (Valhalla plug-ins);
             - "sidechain": source track (Compressor only) + "sidechain_channel" ("Post FX", a drum pad
               "pad:Bass Drum", or "kick");
@@ -292,9 +293,10 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         Args:
             recipe: The recipe (see above).
             track: Target track (index, name, path); omitted = selected track.
-            new_track: true / "midi" / "audio" = create the track first (true: the recipe's
+            new_track: true / "midi" / "audio" / "return" = create the track first (true: the recipe's
                 track_type, else MIDI when the first step is an instrument-ish source, else
-                audio — pass the type to be sure).
+                audio — pass the type to be sure). Live puts the letter before the name of a
+                return track ("Dirty Hall" -> "C-Dirty Hall").
             track_name: Name for the new track (default: recipe track_name / name).
             dry_run: Only validate the recipe and show the plan; Live is not touched.
             stop_on_error: Stop at the first failed step (default: carry on and report).
@@ -317,8 +319,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         steps = plan["steps"]
         if isinstance(new_track, str):
             new_track = new_track.strip().lower()
-            if new_track not in ("midi", "audio"):
-                return tool_error("new_track must be true, 'midi' or 'audio'", cmd=cmd)
+            if new_track not in ("midi", "audio", "return"):
+                return tool_error("new_track must be true, 'midi', 'audio' or 'return'",
+                                  cmd=cmd)
         if new_track and track is not None:
             return tool_error("pass either track or new_track, not both", cmd=cmd)
         if track_name is not None and not new_track:

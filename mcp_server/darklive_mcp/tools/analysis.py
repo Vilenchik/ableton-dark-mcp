@@ -137,7 +137,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                 every clip as pitched) or "skip" (leave drum clips out).
 
         Returns:
-            `{key:{name, tonic, mode, confidence}, key_candidates:[{name, score}],
+            `{key:{name, tonic, mode, confidence, ambiguous?:[{name, score, progression}]},
+            key_candidates:[{name, score}],
             scale_notes, song_scale? (Live's own scale setting when it differs), chords:[{at
             (beat), bar, name, roman, confidence, extra?}], progression ("i VI III VII" — the
             shortest repeating unit, usable in live_clip_write_chords), out_of_key:[{part,
@@ -146,7 +147,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             notes_per_bar, drums?}], suggestions:[...]}`
 
         Gotchas: relative major/minor share all notes — the bass and the opening note break
-        the tie, `key_candidates` shows the runner-up; confidence below ~0.35 means "ask the
+        the tie; when it is close, `key.ambiguous` lists the other reading with its progression
+        (ask the user or pass key=). `key_candidates` shows the runners-up; confidence below ~0.35 means "ask the
         user or look at the bass". One-note basslines and drum clips alone have no key.
         Roman numerals are scale degrees of the detected scale (in A minor F = VI, not bVI).
         """
@@ -222,7 +224,14 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         result = theory.analyze_parts(parts, beats_per_bar=beats_per_bar, segment=segment,
                                       key=forced)
         detected = (result.get("key") or {}).get("name")
-        if song_scale and detected and forced is None and \
+        relative = [a["name"] for a in (result.get("key") or {}).get("ambiguous") or ()]
+        if song_scale and forced is None and \
+                any(_parse_key(song_scale) == _parse_key(name) for name in relative):
+            result["song_scale"] = song_scale
+            result["suggestions"].append(
+                f"Live's scale setting is {song_scale}, one of the two readings: pass "
+                "key='song' to analyse in it.")
+        elif song_scale and detected and forced is None and \
                 _parse_key(song_scale) != _parse_key(detected):
             result["song_scale"] = song_scale
             result["suggestions"].append(
@@ -268,13 +277,14 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             (60-120), low_mid (120-250), mud (250-500), mid (500-2k), presence (2-5k), high
             (5-10k), air (10-20k)} (dB relative to the total), centroid_hz}, stereo:
             {correlation, width, low_end_width} | {mono}, tempo?:{bpm, confidence,
-            also_possible}, key?:{name, confidence, candidates}, energy?:{start_s, step_s,
+            also_possible, ambiguous?: "tempo"|"half_or_double", candidates?:[{bpm, score}]}, key?:{name, confidence, candidates}, energy?:{start_s, step_s,
             rms_db:[...]}, flags:[plain-language observations], reference?, comparison?:
             {lufs, crest_db, bands_db, width, notes}}`
 
         Gotchas: this is measurement, not taste — flags are hints against typical full-mix
         values, a sparse intro or a single stem legitimately deviates. Tempo can land on
-        half/double time (`also_possible`); key detection on drums-only material is
+        half/double time (`also_possible`); with `ambiguous`: "tempo" the `candidates` differ by
+        more than that, so check by ear or against the known BPM; key detection on drums-only material is
         meaningless (low confidence). To hear the current set: bounce it first with
         `live_record_resample`, then pass that track/slot here. In LAN mode a clip's file
         lives on the Live machine and cannot be read from here. Needs the `audio` extra.
