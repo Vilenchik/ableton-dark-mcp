@@ -6,6 +6,22 @@ Remote Script share one version number.
 
 ## [Unreleased]
 
+### Added
+
+- `live_serum_patch`: osc A/B/C `type` — `granular`, `sample`, `spectral` and `multisample` besides
+  wavetable. `sample` takes a full path anywhere on disk (WAV, FLAC, AIFF, OGG) or a name in Serum's
+  Samples folder; multisample takes an `.sfz`. Grain density in grains, Hz or a division, grain
+  length in ms, % or a division, window, scan rate, position, loop and all Random knobs by name;
+  all of them are mod destinations (`A Density`, `A Grain Length`, `A Position`...).
+- `live_serum_describe`: shows the oscillator type, its sample and root key, and density and grain
+  length as Serum displays them. A preset with a Granular osc no longer reports an unused wavetable.
+
+### Changed
+
+- `live_serum_patch`: oscillator values out of Serum's range, unknown warp / loop / window names, an
+  unknown `type` and a missing sample now fail before writing. Serum clamped or ignored them without a
+  message. Warp names from Serum's menu work (`"FM (B)"`, `"Tape Sat."`, `"off"`).
+
 ### Fixed
 
 - `live_serum_patch`: `"-inf dB"` (env sustain, levels) was written as a string, and Serum

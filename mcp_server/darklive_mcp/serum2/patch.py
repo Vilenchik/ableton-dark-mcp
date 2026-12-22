@@ -8,7 +8,10 @@
      "osc": {"A": {"wavetable": "DM - OSCAR", "level": "-6 dB", "octave": -1,
                    "unison": 4, "detune": 0.15, "wt_pos": "40 %", "warp": "sync",
                    "warp_amount": 0.3},
-             "B": {...}, "C": {...}, "noise": {"sample": "AC hum1"}, "sub": {"shape": "square"}},
+             "B": {"type": "granular", "sample": "D:/Samples/choir.wav", "loop": "pingpong",
+                   "scan_rate": 20, "density": "12 grains", "grain_length": "180 ms",
+                   "random_pan": 60},
+             "C": {...}, "noise": {"sample": "AC hum1"}, "sub": {"shape": "square"}},
      "filter": {"1": {"type": "MG Low 24", "cutoff": "800 Hz", "res": 30, "input": ["A", "B"]}},
      "env": {"1": {"attack": "5 ms", "decay": "400 ms", "sustain": "-6 dB", "release": "1.2 s"}},
      "lfo": {"1": {"shape": "sine", "rate": "1/4"}},
@@ -136,9 +139,35 @@ def find_content(kind: str, name: str, suffixes: tuple[str, ...]) -> tuple[Path,
 
 
 def audio_info(path: Path) -> dict[str, int]:
-    """numChannels / numFrames / sampleRate of a WAV or FLAC file (header only)."""
+    """numChannels / numFrames / sampleRate of a WAV, FLAC or AIFF file (header only); ``{}``
+    for an OGG file (Serum fills these in itself)."""
+    try:
+        info = _audio_header(path)
+    except (OSError, struct.error, IndexError, OverflowError, ZeroDivisionError) as error:
+        raise PatchError("cannot read %s: %s" % (path, error)) from None
+    if info and not (info["numFrames"] and info["numChannels"] and info["sampleRate"]):
+        raise PatchError("%s has no audio data" % path.name)
+    return info
+
+
+def _audio_header(path: Path) -> dict[str, int]:
     with open(path, "rb") as handle:
         head = handle.read(12)
+        if head[:4] == b"OggS":
+            return {}
+        if head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
+            while True:
+                chunk = handle.read(8)
+                if len(chunk) < 8:
+                    break
+                size = struct.unpack(">I", chunk[4:])[0]
+                if chunk[:4] == b"COMM":
+                    channels, frames, _bits = struct.unpack(">hIh", handle.read(8))
+                    exponent, mantissa = struct.unpack(">HQ", handle.read(10))  # 80-bit float
+                    rate = int(round(mantissa * 2.0 ** ((exponent & 0x7FFF) - 16383 - 63)))
+                    return {"numChannels": channels, "numFrames": frames, "sampleRate": rate}
+                handle.seek(size + (size & 1), 1)
+            raise PatchError("%s has no audio data" % path.name)
         if head[:4] == b"fLaC":
             handle.seek(4)
             block = handle.read(4 + 34)
@@ -149,7 +178,7 @@ def audio_info(path: Path) -> dict[str, int]:
             frames = packed & 0xFFFFFFFFF
             return {"numChannels": channels, "numFrames": frames, "sampleRate": rate}
         if head[:4] != b"RIFF" or head[8:12] != b"WAVE":
-            raise PatchError("%s is not a WAV or FLAC file" % path.name)
+            raise PatchError("%s is not a WAV, FLAC, AIFF or OGG file" % path.name)
         channels = rate = align = 0
         while True:
             chunk = handle.read(8)
@@ -247,6 +276,10 @@ def convert(kind: str, value: Any, what: str = "") -> float:
             return number / 100.0 if unit == "%" else number
         if kind == "unit":  # 0..1
             return number / 100.0 if unit == "%" else number
+        if kind == "pct":  # 0..100 or -100..100
+            if unit not in ("", "%"):
+                raise PatchError("%s: %r is not a percentage" % (what, value))
+            return number
         if kind == "wtpos":  # 1..256
             return 1.0 + number / 100.0 * 255.0 if unit == "%" else number
         if kind == "hz":
@@ -286,6 +319,24 @@ _KINDS = {
 for _m in ("OscNoise", "OscSub"):
     _KINDS[(_m, "Volume")] = "amp"
     _KINDS[(_m, "Enable")] = "bool"
+for _m in S.SAMPLE_OSC_PARAMS:
+    for _p in ("Warp", "WarpVar", "Warp2", "WarpVar2"):
+        _KINDS[(_m, _p)] = "unit"
+for _key_, _span in S.RANGES.items():
+    if _span in ((0.0, 100.0), (-100.0, 100.0), (-200.0, 200.0)) and _key_[1] != "Fine":
+        _KINDS.setdefault(_key_, "pct")
+_KINDS.update({
+    ("Osc", "ManualPositionMode"): "bool", ("Osc", "ScanTempoLock"): "bool",
+    ("Osc", "ScanKeyTrack"): "bool", ("Osc", "LoopStartLink"): "bool",
+    ("Osc", "PitchTrack"): "bool", ("Osc", "Reverse"): "bool",
+    ("GranularOsc", "GrainReverse"): "bool", ("GranularOsc", "GrainLength"): "time",
+    ("MultiSampleOsc", "EnvOverride"): "bool", ("MultiSampleOsc", "VelTrackOverride"): "bool",
+    ("MultiSampleOsc", "EnvSustain"): "sustain",
+    **{("MultiSampleOsc", "Env" + p): "time" for p in ("Delay", "Attack", "Hold", "Decay",
+                                                       "Release")},
+    ("SpectralOsc", "FreqLo"): "hz", ("SpectralOsc", "FreqHi"): "hz",
+    ("SpectralOsc", "PhaseLock"): "bool", ("SpectralOsc", "Transients"): "bool",
+})
 for _fx in S.FX_TYPES:
     _KINDS.setdefault((_fx, "LevelOut"), "level")
 
@@ -350,10 +401,16 @@ def _enum(module: str, param: str, value: Any, warnings: list[str]) -> str:
         if alias:
             return alias
     key = _norm(text)
+    alias = S.ENUM_ALIASES.get((module, param), {}).get(key)
+    if alias:
+        return alias
     for candidate in values:
         bare = candidate[1:] if candidate.startswith("k") and candidate[1:2].isupper() else candidate
         if key in (_norm(candidate), _norm(bare)) or key == _norm(bare.replace("_", "")):
             return candidate
+    if (module, param) in S.CLOSED_ENUMS:  # Serum ignores an unknown value without a message
+        raise PatchError("%s %s: unknown value %r (accepted: %s)"
+                         % (module, param, text, ", ".join(values)))
     if values:
         warnings.append("%s %s: %r is not a value seen in Serum's files (%s); written as given"
                         % (module, param, text, ", ".join(values)))
@@ -370,6 +427,14 @@ def _value(module: str, param: str, value: Any, warnings: list[str]) -> Any:
     result = float(convert(_KINDS.get((module, param), "plain"), value, what))
     if not math.isfinite(result):
         raise PatchError("%s: %r is not a finite number" % (what, value))
+    span = S.RANGES.get((module if module not in ("OscNoise", "OscSub") else "Osc", param))
+    if span:
+        slack = 1e-6 * (span[1] - span[0])
+        if not span[0] - slack <= result <= span[1] + slack:
+            raise PatchError("%s: %r is out of range (%s%g..%g)" % (
+                what, value, "" if result == value else "= %.4g in Serum's units, " % result,
+                *span))
+        result = min(span[1], max(span[0], result))
     return result
 
 
@@ -381,8 +446,10 @@ def _key(name: Any) -> str:
     return re.sub(r"[\s_\-./>]", "", str(name).lower())
 
 
-def resolve_param(module: str, name: str, aliases: dict[str, str]) -> str:
-    """kParam suffix for ``name`` (alias, kParam name or a name seen in presets)."""
+def resolve_param(module: str, name: str, aliases: dict[str, str],
+                  also: dict[str, str] | None = None) -> str:
+    """kParam suffix for ``name`` (alias, kParam name or a name seen in presets); ``also`` =
+    more names for the error message."""
     text = str(name).strip()
     if text.startswith("kParam") and len(text) > 6:
         return text[6:]
@@ -392,6 +459,8 @@ def resolve_param(module: str, name: str, aliases: dict[str, str]) -> str:
     for known in known_params(module):
         if _key(known) == key:
             return known
+    if also:
+        aliases = {**aliases, **also}
     accepted = sorted(set(aliases) | {k[0].lower() + k[1:] for k in known_params(module)})
     raise PatchError("%s: unknown parameter %r (accepted: %s; or a raw kParam name)" %
                      (module, name, ", ".join(accepted)))
@@ -502,6 +571,429 @@ def load_base(base: str | None) -> State:
 # sections
 # ======================================================================================
 
+_NOTE = re.compile(r"^([a-g])([#b]?)(-?\d)$", re.I)
+_SEMIS = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
+_SAMPLE_KEYS = ("sample", "file", "multisample", "sfz")
+
+
+def note_number(value: Any, what: str = "note") -> int:
+    """MIDI note for 60, "60" or "C3" (C3 = 60, as in Live and in Serum's sample names)."""
+    text = str(value).strip()
+    match = _NOTE.match(text)
+    if match and not isinstance(value, bool):
+        number = _SEMIS[match.group(1).lower()] + 12 * (int(match.group(3)) + 2) + \
+            {"#": 1, "b": -1, "": 0}[match.group(2)]
+    elif re.fullmatch(r"\d+(\.0+)?", text) and not isinstance(value, bool):
+        number = int(float(text))
+    else:
+        raise PatchError("%s: %r is not a note (use \"C3\" = 60 or a MIDI number)"
+                         % (what, value))
+    if not 0 <= number <= 127:
+        raise PatchError("%s: %r is outside MIDI notes 0..127" % (what, value))
+    return number
+
+
+def note_name(number: int) -> str:
+    return "%s%d" % (("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+                     [number % 12], number // 12 - 2)
+
+
+def _user_file(name: Any, kind: str, suffixes: tuple[str, ...]) -> tuple[Path, str | None]:
+    """``(file, path relative to <content>/<kind> or None)``: an absolute path anywhere on
+    disk, else a name in Serum's own folder."""
+    text = os.path.expandvars(os.path.expanduser(str(name).strip().strip("\"'")))
+    if not text:
+        raise PatchError("empty file name for %s" % kind)
+    path = Path(text)
+    if not path.is_absolute() and not re.match(r"^[A-Za-z]:[\\/]", text):
+        found, root = find_content(kind, text, suffixes)
+        return found, found.relative_to(root).as_posix()
+    if path.is_dir():
+        raise PatchError("%s is a folder, not a file" % path)
+    if not path.is_file():
+        raise PatchError("file not found: %s" % text)
+    if path.suffix.lower() not in suffixes:
+        raise PatchError("%s: Serum 2 cannot play this file type here (use %s)%s" % (
+            path.name, ", ".join(suffixes),
+            "; an .mp3 loads but stays silent, convert it to WAV"
+            if path.suffix.lower() == ".mp3" else ""))
+    path = Path(os.path.abspath(path))
+    for folder in content_folders():
+        try:
+            return path, path.relative_to(Path(os.path.abspath(folder / kind))).as_posix()
+        except ValueError:
+            continue
+    return path, None
+
+
+def _sfz_check(path: Path) -> None:
+    """Refuse an .sfz whose samples are missing (Serum stops on a missing file)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise PatchError("cannot read %s: %s" % (path, error)) from None
+    text = re.sub(r"//[^\n]*", lambda m: "" if text[max(0, m.start() - 1)] in "\n" or
+                  m.start() == 0 else m.group(0), text)
+    default = re.search(r"default_path=([^\r\n]*?)(?=\s+\w+=|\s*<|\r|\n|$)", text)
+    prefix = default.group(1).strip().replace("\\", "/") if default else ""
+    names = [n.strip() for n in
+             re.findall(r"\bsample=([^\r\n]*?)(?=\s+\w+=|\s*<|\r|\n|$)", text)]
+    if not names and "#include" not in text:
+        raise PatchError("%s has no sample regions" % path.name)
+    missing = [n for n in dict.fromkeys(names) if n and "$" not in n and not n.startswith("*")
+               and not (path.parent / (prefix + n.replace("\\", "/"))).is_file()]
+    if missing:
+        raise PatchError("%s: %d sample file(s) missing: %s"
+                         % (path.name, len(missing), ", ".join(missing[:4])))
+
+
+def _set_sample(module: str, inner: dict[str, Any], name: Any, label: str) -> list[str]:
+    """Point a sample oscillator at a file; drops what described the previous one."""
+    multi = module == "MultiSampleOsc"
+    kind, suffixes = ("Multisamples", (".sfz",)) if multi else ("Samples", S.SAMPLE_SUFFIXES)
+    path, relative = _user_file(name, kind, suffixes)
+    info = {}
+    if multi:
+        _sfz_check(path)
+    else:
+        info = audio_info(path)
+    for key in [k for k in inner if k not in ("plainParams", "flex")]:
+        del inner[key]
+    if relative is not None:
+        inner["sfzPathRelative" if multi else "samplePathRelative"] = relative
+    else:
+        inner["sfzPath" if multi else "samplePath"] = str(path)
+    inner.update(info)
+    done = ["%s %s %s" % (label, "multisample" if multi else "sample", relative or path)]
+    if not multi:
+        # Serum's window takes the root key from the file name ("DX Brass2 C2"); a loaded
+        # state does not, so it is written here
+        tail = re.search(r"[\s_\-]([A-G]#?-?\d)$", path.stem)
+        if tail:
+            inner["baseNote"] = note_number(tail.group(1))
+            done.append("%s root %s (from the file name)" % (label, tail.group(1)))
+    return done
+
+
+def _band_plain(bands: list[tuple[float, str]], text: str, top: float) -> float | None:
+    """Plain value (top * x^4) in the middle of the band of a division, None if not one."""
+    key = _key(text).replace("bars", "bar")
+    key = {"bar": "1bar", "11": "1bar", "21": "2bar", "41": "4bar", "81": "8bar"}.get(key, key)
+    for i, (start, label) in enumerate(bands):
+        if _key(label) == key:
+            end = bands[i + 1][0] if i + 1 < len(bands) else 1.0
+            return round(((start + end) / 2.0) ** 4 * top, 9)
+    return None
+
+
+def _grain_time(param: str, value: Any, params: dict[str, Any], mode_given: bool,
+                label: str) -> None:
+    """Density ("12 grains", "20 Hz", "1/16") and grain length ("80 ms", "150 %", "1/16"): the
+    unit picks the mode; a bare number is read in the current mode."""
+    density = param == "Density"
+    mode_key, default = ("kParamDensityMode", "kDensityGrains") if density else \
+        ("kParamLengthMode", "kLengthFree")
+    current = params.get(mode_key, default)
+    bands = S.LFO_SYNC_BANDS if density else S.LENGTH_SYNC_BANDS
+    what = "%s %s" % (label, "density" if density else "grain_length")
+    use = ('"12 grains" (0..30), "20 Hz" (0..1000) or "1/16"' if density else
+           '"80 ms" (up to 10 s), "150 %" (5..800) or "1/16"')
+    plain = _band_plain(bands, value, S.DENSITY_MAX_HZ if density else S.GRAIN_LENGTH_MAX_S) \
+        if isinstance(value, str) else None
+    if plain is not None:
+        mode = "kDensityBPM" if density else "kLengthBPM"
+    else:
+        try:
+            number, unit = _split(value)
+        except PatchError:
+            raise PatchError("%s: cannot read %r (use %s)" % (what, value, use)) from None
+        modes = {"grains": "kDensityGrains", "grain": "kDensityGrains", "hz": "kDensityFree",
+                 "khz": "kDensityFree"} if density else \
+            {"ms": "kLengthFree", "s": "kLengthFree", "sec": "kLengthFree",
+             "%": "kLengthPercent"}
+        mode = modes.get(unit, current if unit == "" else None)
+        if mode is None or mode.endswith("BPM"):
+            raise PatchError("%s: cannot use %r%s (use %s)" % (
+                what, value, " in BPM mode" if mode else "", use))
+        number *= {"khz": 1000.0, "ms": 0.001}.get(unit, 1.0)
+        low, high = {"kDensityGrains": (0.0, S.DENSITY_MAX_GRAINS),
+                     "kDensityFree": (0.0, S.DENSITY_MAX_HZ),
+                     "kLengthFree": (0.0, S.GRAIN_LENGTH_MAX_S),
+                     "kLengthPercent": (5.0, 800.0)}[mode]
+        if not low <= number <= high:
+            raise PatchError("%s: %r is out of range %g..%g %s (use %s)" % (
+                what, value, low, high,
+                {"kDensityGrains": "grains", "kDensityFree": "Hz", "kLengthFree": "s",
+                 "kLengthPercent": "%"}[mode], use))
+        if mode == "kDensityGrains":
+            plain = S.DENSITY_MAX_HZ * (number / S.DENSITY_MAX_GRAINS) ** 4
+        elif mode == "kLengthPercent":
+            x = math.sqrt((number - 5.0) / 795.0 if number < 200.0 else number / 800.0)
+            plain = S.GRAIN_LENGTH_MAX_S * x ** 4
+        else:
+            plain = number
+    if mode_given and mode != current:
+        raise PatchError("%s: %r does not fit the mode given for it (%s)"
+                         % (what, value, current))
+    params["kParam" + param] = plain
+    if mode == default:
+        params.pop(mode_key, None)
+    else:
+        params[mode_key] = mode
+
+
+def grain_label(param: str, params: dict[str, Any]) -> str:
+    """Density / grain length as Serum shows it."""
+    density = param == "Density"
+    plain = params.get("kParam" + param, 3.90625 if density else 0.625)
+    mode = params.get("kParamDensityMode", "kDensityGrains") if density else \
+        params.get("kParamLengthMode", "kLengthFree")
+    x = max(0.0, plain / (S.DENSITY_MAX_HZ if density else S.GRAIN_LENGTH_MAX_S)) ** 0.25
+    if mode.endswith("BPM"):
+        bands = S.LFO_SYNC_BANDS if density else S.LENGTH_SYNC_BANDS
+        return next(label for start, label in reversed(bands) if x >= start - 1e-9)
+    if mode == "kDensityGrains":
+        return "%.3g grains" % (x * S.DENSITY_MAX_GRAINS)
+    if mode == "kDensityFree":
+        return "%.4g Hz" % plain
+    if mode == "kLengthPercent":
+        return "%.3g %%" % (5.0 + 795.0 * x * x if x < 0.5 else 800.0 * x * x)
+    return _ms(plain)
+
+
+def _warp_menu(module: str, slot: int, value: Any, warnings: list[str]) -> str | None:
+    """kParamWarpMenu value for a name in Serum's menu ("FM (B)", "Tape Sat.") or a kParam
+    value; None = off."""
+    def norm(text: str) -> str:
+        return re.sub(r"[^a-z0-9+\-]", "", text.lower())
+    text = str(value).strip()
+    if norm(text) in ("off", "none", ""):
+        return None
+    match = re.match(r"^(.*?)[\s(]+(?:osc\s*)?([abc])\s*\)?$", text, re.I)
+    if match:  # "(B)" / "(C)" in the table are the other two oscillators, in order
+        others = [i for i in range(3) if i != slot]
+        source = "abc".index(match.group(2).lower())
+        if source == slot:
+            raise PatchError("osc %s: warp %r cannot use the oscillator itself"
+                             % (S.OSC_LABEL[slot], value))
+        text = "%s (%s)" % (match.group(1), "BC"[others.index(source)])
+    for shown, kvalue in S.WARP_MENU[module].items():
+        if norm(shown) == norm(text):
+            return kvalue
+    return _enum(module, "WarpMenu", value, warnings)
+
+
+def _osc_module(params: dict[str, Any]) -> str:
+    """Sub-module of the oscillator's current type (absent kParamType = wavetable)."""
+    current = params.get("kParamType")
+    return next((module for kvalue, module in S.OSC_TYPES.values() if kvalue == current),
+                "WTOsc")
+
+
+def sample_osc_types(state: State) -> dict[str, str]:
+    """``{"A": "GranularOsc", ...}`` for the oscillators that are not wavetable ones."""
+    types = {}
+    for slot in range(3):
+        params = state.processor["Oscillator%d" % slot].get("plainParams")
+        module = _osc_module(params if isinstance(params, dict) else {})
+        if module != "WTOsc":
+            types[S.OSC_LABEL[slot]] = module
+    return types
+
+
+def expose_names(names: list[str], types: dict[str, str]) -> list[str]:
+    """Parameter names to expose, with those of sample oscillators ("A Density") turned into
+    the slot names of the parameter map ("A WT Pos")."""
+    out = []
+    for name in names:
+        match = re.match(r"^\s*(?:osc\s+)?([abc])\s+(.+)$", str(name), re.I)
+        module = types.get(match.group(1).upper()) if match else None
+        if module:
+            param = S.SAMPLE_OSC_ALIASES[module].get(_key(match.group(2)))
+            slot = next((S.OSC_SLOT_NAMES[i] for i, known in S.SAMPLE_OSC_PARAMS[module].items()
+                         if known == param and i in S.OSC_SLOT_NAMES), None)
+            if slot:
+                name = "%s %s" % (match.group(1).upper(), slot)
+        if name not in out:
+            out.append(name)
+    return out
+
+
+def renamed_slots(missing: list[str], types: dict[str, str]) -> list[str]:
+    """Those of ``missing`` that are there under the name the oscillator type gives them."""
+    slots = set(S.OSC_SLOT_NAMES.values())
+    return [m for m in missing if str(m)[:1] in types and str(m)[1:2] == " "
+            and str(m)[2:] in slots]
+
+
+def _osc_aliases(module: str) -> dict[str, str]:
+    return S.WT_ALIASES if module == "WTOsc" else S.SAMPLE_OSC_ALIASES[module]
+
+
+def _is_inner(module: str, name: Any) -> bool:
+    """True when ``name`` is a parameter of the sub-module rather than of Oscillator<n>."""
+    text = str(name).strip()
+    known = set(known_params(module)) | set(S.SAMPLE_OSC_PARAMS.get(module, {}).values())
+    if text.startswith("kParam") and len(text) > 6:
+        return text[6:] in known
+    key = _key(text)
+    return key in _osc_aliases(module) or (key not in S.OSC_ALIASES and
+                                           any(_key(k) == key for k in known))
+
+
+def _osc_type(slot_name: Any, values: dict[str, Any], keys: dict[str, str],
+              params: dict[str, Any]) -> str:
+    """Set kParamType from "type" (or from the file given) and return the sub-module name."""
+    module = _osc_module(params)
+    has_table = any(k in keys for k in ("wavetable", "table", "wt"))
+    file_keys = [k for k in _SAMPLE_KEYS if k in keys]
+    if "type" in keys:
+        text = values[keys["type"]]
+        key = _key(text)
+        key = key[4:] if key.startswith("kosc") else key
+        if key not in S.OSC_TYPES:
+            raise PatchError("osc %s: unknown type %r (accepted: %s)" % (
+                slot_name, text, ", ".join(k for k in S.OSC_TYPES if k != "wt")))
+        kvalue, module = S.OSC_TYPES[key]
+    elif has_table:
+        kvalue, module = S.OSC_TYPES["wavetable"]
+    elif "multisample" in keys or "sfz" in keys:
+        kvalue, module = S.OSC_TYPES["multisample"]
+    elif file_keys and module == "WTOsc":
+        raise PatchError("osc %s: a sample needs a type: granular, sample, spectral or "
+                         "multisample" % slot_name)
+    else:
+        kvalue = params.get("kParamType")
+    if module == "WTOsc" and file_keys:
+        raise PatchError("osc %s: a wavetable oscillator takes \"wavetable\", not %r"
+                         % (slot_name, keys[file_keys[0]]))
+    if module != "WTOsc" and has_table:
+        raise PatchError("osc %s: %s plays a \"sample\", not a wavetable"
+                         % (slot_name, module[:-3].lower()))
+    if len(file_keys) > 1:
+        raise PatchError("osc %s: give one file, not %s" % (
+            slot_name, " and ".join(keys[k] for k in file_keys)))
+    if kvalue is None:
+        params.pop("kParamType", None)
+    else:
+        params["kParamType"] = kvalue
+    return module
+
+
+def _main_osc(state: State, slot: int, values: dict[str, Any], keys: dict[str, str]) -> list[str]:
+    """Oscillator A, B or C of any type."""
+    label, warnings, done = S.OSC_LABEL[slot], state.warnings, []
+    outer = state.processor["Oscillator%d" % slot]
+    params = _pp(outer)
+    module = _osc_type(label, values, keys, params)
+    inner = outer.setdefault("%s%d" % (module, slot), {})
+    inner_params = _pp(inner)
+    handled = {"type", "params", "wavetable", "table", "wt"}
+    if module == "WTOsc":
+        table = next((values[keys[k]] for k in ("wavetable", "table", "wt") if k in keys), None)
+        if table is not None:
+            path, root = find_content("Tables", str(table), (".wav",))
+            inner.update(audio_info(path))
+            inner["relativePathToWT"] = path.relative_to(root).as_posix()
+            inner.setdefault("flex", {})
+            done.append("%s wavetable %s" % (label, inner["relativePathToWT"]))
+    else:
+        handled |= {*_SAMPLE_KEYS, "root", "rootnote", "basenote"}
+        file_key = next((k for k in _SAMPLE_KEYS if k in keys), None)
+        if "type" in keys:
+            done.append("%s type %s" % (label, module[:-3].lower()))
+        if file_key:
+            if file_key == "multisample" and module != "MultiSampleOsc":
+                raise PatchError("osc %s: %s plays a \"sample\", not a multisample"
+                                 % (label, module[:-3].lower()))
+            outer.pop("sliceMarkers", None)
+            done += _set_sample(module, inner, values[keys[file_key]], label)
+        elif params.get("kParamEnable", 1.0) and not any(
+                inner.get(k) for k in ("samplePath", "samplePathRelative", "sfzPath",
+                                       "sfzPathRelative", "embedded_sfz")):
+            raise PatchError("osc %s: type %s needs a \"sample\" (%s)" % (
+                label, module[:-3].lower(), "an .sfz file" if module == "MultiSampleOsc" else
+                "a full path to a WAV / FLAC / AIFF / OGG file, or a name in Serum's Samples "
+                "folder"))
+        if module == "SpectralOsc":
+            inner.setdefault("flex", {"curveVals": [0.5, 0.5], "numPoints": 1,
+                                      "xVals": [0.0, 1.0], "yVals": [0.5, 0.5]})
+        root = next((keys[k] for k in ("root", "rootnote", "basenote") if k in keys), None)
+        if root is not None:
+            if module == "MultiSampleOsc":
+                raise PatchError("osc %s: the root keys of a multisample are in its .sfz file"
+                                 % label)
+            inner["baseNote"] = note_number(values[root], "osc %s root" % label)
+            done = [d for d in done if "(from the file name)" not in d]
+            done.append("%s root %s" % (label, note_name(inner["baseNote"])))
+    modes = {}
+    if module == "GranularOsc":  # before density / length, which are read in this mode
+        for name, value in values.items():
+            param = S.SAMPLE_OSC_ALIASES[module].get(_key(name).removeprefix("kparam"))
+            if param in ("DensityMode", "LengthMode"):
+                table, default = (S.DENSITY_MODES, "kDensityGrains") if \
+                    param == "DensityMode" else (S.LENGTH_MODES, "kLengthFree")
+                key = str(value).strip().lower()
+                mode = table.get(key) or next((v for v in table.values() if v.lower() == key),
+                                              None)
+                if mode is None:
+                    raise PatchError("osc %s: unknown %s %r (accepted: %s)" % (
+                        label, name, value, ", ".join(table)))
+                if mode == default:
+                    inner_params.pop("kParam" + param, None)
+                else:
+                    inner_params["kParam" + param] = mode
+                modes[param] = True
+                handled.add(_key(name))
+                done.append("%s %s" % (label, name))
+    given = set()
+    for name, value in values.items():
+        if _key(name) in handled:
+            continue
+        if _is_inner(module, name):
+            param = resolve_param(module, name, _osc_aliases(module))
+            if param in ("Warp", "Warp2") and isinstance(value, str) and \
+                    not _NUM.match(value.replace(",", ".")):
+                param = "WarpMenu" if param == "Warp" else "WarpMenu2"  # "warp": "sync"
+            if param in ("WarpMenu", "WarpMenu2"):
+                menu = _warp_menu(module, slot, value, warnings)
+                if menu is None:
+                    inner_params.pop("kParam" + param, None)
+                else:
+                    inner_params["kParam" + param] = menu
+            elif module == "GranularOsc" and param in ("Density", "GrainLength") and \
+                    not str(name).startswith("kParam"):
+                _grain_time(param, value, inner_params, modes.get(
+                    "DensityMode" if param == "Density" else "LengthMode", False), label)
+            else:
+                inner_params["kParam" + param] = _value(module, param, value, warnings)
+        else:
+            param = resolve_param("Osc", name, S.OSC_ALIASES, _osc_aliases(module))
+            if param == "Position" and module in ("SampleOsc", "MultiSampleOsc"):
+                raise PatchError("osc %s: position does nothing in a %s oscillator (use start)"
+                                 % (label, module[:-3].lower()))
+            if param == "ScanBPMRate" and isinstance(value, str):
+                key = _key(value).replace("bars", "bar")
+                key = "1bar" if key == "bar" else key
+                divisions = [_key(d) for d in S.SCAN_DIVISIONS]
+                if key not in divisions:
+                    raise PatchError("osc %s: scan_bpm_rate %r (accepted: %s)" % (
+                        label, value, ", ".join(S.SCAN_DIVISIONS)))
+                value = divisions.index(key)
+            params["kParam" + param] = _value("Osc", param, value, warnings)
+        given.add(param)
+        done.append("%s %s" % (label, name))
+    if module in ("GranularOsc", "SpectralOsc") and "Position" in given and \
+            "ManualPositionMode" not in given:
+        params["kParamManualPositionMode"] = 1.0  # without it Serum scans and ignores Position
+    if module == "MultiSampleOsc":
+        if any(p.startswith("Env") for p in given) and "EnvOverride" not in given:
+            inner_params["kParamEnvOverride"] = 1.0
+        if "VelTrack" in given and "VelTrackOverride" not in given:
+            inner_params["kParamVelTrackOverride"] = 1.0
+    return done
+
+
 def _osc_section(state: State, osc: dict[str, Any]) -> list[str]:
     proc, warnings, done = state.processor, state.warnings, []
     for slot_name, values in osc.items():
@@ -516,32 +1008,11 @@ def _osc_section(state: State, osc: dict[str, Any]) -> list[str]:
         keys = {_key(k): k for k in values}
         if "on" not in keys and "enable" not in keys and slot != 0:
             params["kParamEnable"] = 1.0
+        for key in ("on", "enable", "enabled"):
+            if key in keys:
+                params["kParamEnable"] = _value("Osc", "Enable", values[keys[key]], warnings)
         if slot <= 2:
-            wt = module["WTOsc%d" % slot]
-            wt_params = _pp(wt)
-            table = next((values[keys[k]] for k in ("wavetable", "table", "wt") if k in keys),
-                         None)
-            if table is not None:
-                path, root = find_content("Tables", str(table), (".wav",))
-                wt.update(audio_info(path))
-                wt["relativePathToWT"] = path.relative_to(root).as_posix()
-                wt.setdefault("flex", {})
-                done.append("%s wavetable %s" % (label, wt["relativePathToWT"]))
-            for name, value in values.items():
-                key = _key(name)
-                if key in ("wavetable", "table", "wt", "params"):
-                    continue
-                if key in S.WT_ALIASES or (key not in S.OSC_ALIASES and
-                                           any(_key(k) == key for k in known_params("WTOsc"))):
-                    param = resolve_param("WTOsc", name, S.WT_ALIASES)
-                    if param in ("Warp", "Warp2") and isinstance(value, str) and \
-                            not _NUM.match(value.replace(",", ".")):
-                        param = "WarpMenu" if param == "Warp" else "WarpMenu2"  # "warp": "sync"
-                    wt_params["kParam" + param] = _value("WTOsc", param, value, warnings)
-                else:
-                    param = resolve_param("Osc", name, S.OSC_ALIASES)
-                    params["kParam" + param] = _value("Osc", param, value, warnings)
-                done.append("%s %s" % (label, name))
+            done += _main_osc(state, slot, values, keys)
         else:
             sub_key = "NoiseOsc3" if slot == 3 else "SubOsc4"
             inner = module[sub_key]
@@ -1029,9 +1500,28 @@ def parse_dest(state: State, value: Any) -> tuple[str, int, int, str]:
         if key in ("filterbalance", "balance", "bus1", "bus2"):
             pid, param = lookup(S.ROUTING_PARAMS, "RoutingSlot", rest, S.ROUTING_ALIASES)
             return "RoutingSlot", slot, pid, param
-        if slot <= 2 and (key in S.WT_ALIASES or key in ("wtpos",)):
+        inner = _osc_module(_pp(state.processor["Oscillator%d" % slot])) if slot <= 2 else ""
+        if inner == "WTOsc" and key in S.WT_ALIASES:
             pid, param = lookup(S.WTOSC_PARAMS, "WTOsc", rest, S.WT_ALIASES)
             return "WTOsc", slot, pid, param
+        if inner and inner != "WTOsc":
+            if _is_inner(inner, rest):
+                pid, param = lookup(S.SAMPLE_OSC_PARAMS[inner], inner, rest,
+                                    S.SAMPLE_OSC_ALIASES[inner])
+                return inner, slot, pid, param
+            if key in ("wtpos", "tablepos", "unisonwtpos", "uniwtpos"):
+                raise PatchError("mod dest %r: osc %s is %s, it has no wavetable position"
+                                 % (value, S.OSC_LABEL[slot], inner[:-3].lower()))
+            param = resolve_param("Osc", rest, S.OSC_ALIASES, S.SAMPLE_OSC_ALIASES[inner])
+            if param == "Position":
+                if inner in ("SampleOsc", "MultiSampleOsc"):
+                    raise PatchError("mod dest %r: position does nothing in a %s oscillator "
+                                     "(use start)" % (value, inner[:-3].lower()))
+                if not _pp(state.processor["Oscillator%d" % slot]).get(
+                        "kParamManualPositionMode"):
+                    state.warnings.append(
+                        "mod dest %r works only in manual position mode: give osc %s a "
+                        "\"position\"" % (value, S.OSC_LABEL[slot]))
         if slot == 3 and key in ("pitch", "color", "noisepitch", "fine", "phase",
                                  "randomphase", "randphase"):
             key = {"pitch": "color", "phase": "initialphase", "randphase": "randomphase"}.get(
@@ -1232,6 +1722,24 @@ class Patch:
         return codec.encode(header, _finalize(body))
 
 
+def _warn_missing_samples(state: State) -> None:
+    """A base preset may point at samples this computer does not have."""
+    roots = [f / "Samples" for f in content_folders() if (f / "Samples").is_dir()]
+    for slot in range(3):
+        outer = state.processor["Oscillator%d" % slot]
+        params = outer.get("plainParams") if isinstance(outer.get("plainParams"), dict) else {}
+        module = _osc_module(params)
+        if not params.get("kParamEnable", 1.0 if slot == 0 else 0.0) or \
+                module not in ("GranularOsc", "SampleOsc", "SpectralOsc"):
+            continue
+        inner = outer.get("%s%d" % (module, slot)) or {}
+        relative, absolute = inner.get("samplePathRelative"), inner.get("samplePath")
+        if relative and roots and not any((r / relative).is_file() for r in roots) or \
+                absolute and not relative and not Path(absolute).is_file():
+            state.warnings.append("osc %s: sample not found on this computer: %s"
+                                  % (S.OSC_LABEL[slot], relative or absolute))
+
+
 def build_patch(spec: dict[str, Any] | None) -> Patch:
     """Apply a patch description to Init (or ``spec["base"]``); see the module docstring."""
     spec = dict(spec or {})
@@ -1267,6 +1775,7 @@ def build_patch(spec: dict[str, Any] | None) -> Patch:
             state.controller[key] = str(value)
             state.controller_header[key] = str(value)
     check_types(state.processor)
+    _warn_missing_samples(state)
     processor = codec.encode(state.processor_header, _finalize(state.processor))
     controller = codec.encode(state.controller_header, _finalize(state.controller))
     return Patch(processor, controller, state, applied)
@@ -1323,6 +1832,34 @@ def _fx_units(fx_type: str, params: dict[str, Any]) -> dict[str, str]:
     return units
 
 
+def _describe_osc(module: dict[str, Any], slot: int, params: dict[str, Any]) -> dict[str, Any]:
+    """Type, file and parameters of oscillator A / B / C (units next to the plain values)."""
+    name = _osc_module(params)
+    inner = module.get("%s%d" % (name, slot))
+    inner = inner if isinstance(inner, dict) else {}
+    values = inner.get("plainParams") if isinstance(inner.get("plainParams"), dict) else {}
+    entry: dict[str, Any] = {"type": name[:-3].lower() if name != "WTOsc" else "wavetable"}
+    if name == "WTOsc":
+        entry["wavetable"] = inner.get("relativePathToWT")
+    elif name == "MultiSampleOsc":
+        entry["sample"] = inner.get("sfzPathRelative") or inner.get("sfzPath")
+        if inner.get("files"):
+            entry["sample_files"] = len(inner["files"])
+    else:
+        entry["sample"] = inner.get("samplePathRelative") or inner.get("samplePath") or None
+        if inner.get("numFrames") and inner.get("sampleRate"):
+            entry["sample_seconds"] = round(inner["numFrames"] / inner["sampleRate"], 2)
+        if isinstance(inner.get("baseNote"), (int, float)):
+            entry["root"] = note_name(int(inner["baseNote"]))
+    entry.update({k[6:]: v for k, v in values.items()})
+    if name == "GranularOsc":
+        entry["units"] = {"density": grain_label("Density", values),
+                          "grain_length": grain_label("GrainLength", values)}
+    if name in ("GranularOsc", "SpectralOsc", "SampleOsc"):
+        entry.setdefault("LoopMode", params.get("kParamLoopMode", "kNone"))
+    return entry
+
+
 def describe_state(body: dict[str, Any]) -> dict[str, Any]:
     """Readable summary of a decoded processor state or preset body."""
     out: dict[str, Any] = {}
@@ -1333,12 +1870,9 @@ def describe_state(body: dict[str, Any]) -> dict[str, Any]:
         enabled = params.get("kParamEnable", 1.0 if slot == 0 else 0.0)
         if not enabled:
             continue
-        entry = {k[6:]: v for k, v in params.items()}
-        wt = module.get("WTOsc%d" % slot)
-        if isinstance(wt, dict):
-            entry["wavetable"] = wt.get("relativePathToWT")
-            if isinstance(wt.get("plainParams"), dict):
-                entry.update({k[6:]: v for k, v in wt["plainParams"].items()})
+        entry = {k[6:]: v for k, v in params.items() if k != "kParamType"}
+        if slot <= 2:
+            entry.update(_describe_osc(module, slot, params))
         if isinstance(entry.get("Volume"), (int, float)):
             entry["Volume_db"] = _db(entry["Volume"])
         out.setdefault("osc", {})[S.OSC_LABEL[slot]] = entry

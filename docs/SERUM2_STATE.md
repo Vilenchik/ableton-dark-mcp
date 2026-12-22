@@ -40,7 +40,7 @@ Serum's own units.
 
 | Key | Content |
 |---|---|
-| `Oscillator0..4` | A, B, C, Noise, Sub. Holds `plainParams` plus a sub-module: `WTOsc<n>` (`relativePathToWT`, `numFrames`, `numChannels`, `sampleRate`, `flex`), `NoiseOsc3` (`relativePathToNoiseSample`), `SubOsc4`, and Granular / MultiSample / Sample / Spectral |
+| `Oscillator0..4` | A, B, C, Noise, Sub. Holds `plainParams` plus a sub-module: `WTOsc<n>` (`relativePathToWT`, `numFrames`, `numChannels`, `sampleRate`, `flex`), `NoiseOsc3` (`relativePathToNoiseSample`), `SubOsc4`, and Granular / MultiSample / Sample / Spectral (see "Oscillator types") |
 | `VoiceFilter0..1` | Filter 1 and 2 |
 | `Env0..3` | Envelopes 1–4 |
 | `LFO0..9` | `curveData` {xVals, yVals, curveVals, numPoints}, `pathData`, `plainParams` |
@@ -95,8 +95,12 @@ Codes 19, 20, 24 and 33–59 are rare (≤ 50 slots each) and stay `source N`.
 
 | Module | `destModuleParamID` → parameter |
 |---|---|
-| Oscillator | 0 Enable, 1 Volume, 2 Pan, 3 Octave, 4 Pitch (semi), 5 Fine, 6 CoarsePit, 7 PitchRatio, 8 HzOffset, 24 Unison, 26 Detune, 27 DetuneWid (blend), 28 UnisonStereo (width), 29 UnisonSpan |
+| Oscillator | 0 Enable, 1 Volume, 2 Pan, 3 Octave, 4 Pitch (semi), 5 Fine, 6 CoarsePit, 7 PitchRatio, 8 HzOffset, 10 Start, 11 End, 12 Reverse, 13 ScanRate, 14 ScanBPMRate, 15 ScanKeyTrack, 16 Position, 17 LoopStart, 18 LoopEnd, 19 LoopCrossfade, 20 LoopMode, 21 LoopStartLink, 22 SlicingSingleSlice, 23 SlicingPlayToEnd, 24 Unison, 26 Detune, 27 DetuneWid (blend), 28 UnisonStereo (width), 29 UnisonSpan, 30 RandomStart, 31/32 UnisonWarp / UnisonWarp2 |
 | WTOsc (`destModuleID` = osc) | 0 Warp, 1 WarpVar, 3 Warp2, 4 WarpVar2, 6 TablePos, 7 UnisonWTPos, 8 InitialPhase, 9 RandomPhase |
+| GranularOsc | 0–5 as WTOsc, 6 Density, 7 GrainLength, 8 GrainReverse, 9 WindowParam, 10 WindowSkew, 11 WindowShape, 12 RandomOffset, 13 RandomDir, 14 RandomPitch, 15 RandomGrainLength, 16 RandomPan, 17 RandomGain, 18 RandomWindowAmount, 19 RandomWindowSkew, 20 RandomWarp, 21 RandomWarp2 |
+| SampleOsc | 0–5 as WTOsc |
+| MultiSampleOsc | 0–5 as WTOsc, 6 TimbreShift, 7 RandomPhase, 8 EnvOverride, 9–14 EnvDelay / Attack / Hold / Decay / Sustain / Release, 15 VelTrackOverride, 16 VelTrack |
+| SpectralOsc | 0–5 as WTOsc, 6 SpecFltShift, 7 SpecFltWetDry, 8 FreqLo, 9 FreqHi |
 | NoiseOsc | 0 Color (noise pitch), 1 Fine, 2 InitialPhase, 3 RandomPhase |
 | VoiceFilter | 1 Wet, 3 Freq, 4 Reso, 5 Drive, 6 Var, 7 Stereo, 8 LevelOut, 9 X, 10 Y |
 | Env | 0–4 A/H/D/S/R, 5–7 curves |
@@ -183,6 +187,67 @@ channel synced and the other in ms is refused, because Serum has one BPM/MS swit
 / `false` sets the switch explicitly and must agree with the time if one is given.
 `live_serum_describe` shows `units.sync` = BPM or MS.
 
+## Oscillator types
+
+`Oscillator<n>.plainParams.kParamType` picks the type of osc A, B or C. Absent = wavetable;
+`kOsc_Granular`, `kOsc_Sample`, `kOsc_Spectral`, `kOsc_MultiSample` use the sub-module `GranularOsc<n>`,
+`SampleOsc<n>`, `SpectralOsc<n>`, `MultiSampleOsc<n>`. The factory presets hold 64, 107, 53 and 241 of
+them. The displays below were read from Serum 2.0.23 itself (parameter written, text and state read
+back).
+
+**The sample** (Granular, Sample, Spectral) is stored as a path, not embedded:
+
+| Key | Content |
+|---|---|
+| `samplePathRelative` | path with `/`, relative to `<Serum 2 Presets>/Samples` (`../Multisamples/...` works) |
+| `samplePath` | absolute path, for a file anywhere else, also on another drive and with non-ASCII names. Serum turns a relative path that leaves its folder into this. An absolute path inside `samplePathRelative` fails |
+| `numChannels`, `numFrames`, `sampleRate` | optional: Serum fills them in when it loads the file |
+| `baseNote` | root key, MIDI note, C3 = 60. Without it the sample plays at its own pitch on C3 (measured: 72 plays a 440 Hz sample at 220 Hz on note 60). Serum's window takes it from a name that ends in a note (`DX Brass2 C2.flac`); a loaded state does not, so DarkLive writes it |
+| `baseDetune`, `gain`, `trimHead`, `trimTail`, `edgeFadeMs` | rare; reachable through `raw` |
+
+WAV, FLAC, AIFF and OGG play. An `.mp3` loads and stays silent. With a file that does not exist Serum
+did not finish loading in an offline host (it logs `can't open`), so DarkLive refuses a missing file. The
+patch only points at the file: moving or deleting the sample breaks the sound. SpectralOsc also needs
+`flex` (its filter curve).
+
+**MultiSample** takes an `.sfz`: `sfzPathRelative` (under `Multisamples`) or `sfzPath` (absolute).
+Serum fills in `embedded_sfz` and `files` itself. The regions' samples must exist next to the `.sfz`.
+
+**Playback** (outer module): Start / End / LoopStart / LoopEnd / LoopCrossfade / Position 0..100 %,
+ScanRate −200..200 % (100 = real time, 0 = frozen at Start), LoopMode `kNone` (default, one-shot: the note
+stops at the end of the sample), `kForward`, `kReverse`, `kPingPong`, `kTailed`. Granular and Spectral play
+the fixed Position only with `kParamManualPositionMode` 1 (a patch's `position` sets it); Sample ignores
+it. ScanBPMRate 0..6 = 8, 4, 2, 1 bar, 1/2, 1/4, 1/8, used with `kParamScanTempoLock` 1.
+
+**Grain parameters**, x = knob 0..1:
+
+| Parameter | Plain value |
+|---|---|
+| Density | 1000 · x⁴, 0..1000. `kParamDensityMode`: `kDensityGrains` (default) shows 30 · x grains (default 3.906 = 7.5 grains), `kDensityFree` shows Hz, `kDensityBPM` a division with the bands of the synced LFO rate |
+| GrainLength | seconds = 10 · x⁴, default 0.625. `kParamLengthMode`: `kLengthFree` (default), `kLengthPercent` = 5 + 795 · x² % (800 · x² from x = 0.5), `kLengthBPM` = division, bands from x: fast 0, 1/256 .0125, 1/128 .085, 1/64 .155, 1/32 .2275, 1/16 .3, 1/8 .37, 1/4 .4425, 1/2 .5125, bar .585, 2 .655, 4 .7275, 8 .8, 16 .87, 32 bar .9425 |
+| WindowParam, WindowSkew | 0..100 (default 100), −100..100 |
+| WindowShape | `kWindow` + Hann (default), Welch, Gaussian, BlackmanHarris, Sinc, Tukey, Triangle, Trapezoid, ExpDec, ExpDecRev |
+| RandomPitch | semitones, 0..12 |
+| RandomOffset, Dir, GrainLength, Pan, Gain, WindowAmount, WindowSkew, Warp, Warp2 | 0..100 |
+| GrainReverse | 0 / 1 |
+
+Other types: SpectralOsc FreqLo / FreqHi 10..22050 Hz, SpecFltShift −100..100, SpecFltWetDry 0..100;
+MultiSampleOsc TimbreShift −64..64, Env times 0..32 s (Delay 8 s), EnvSustain like Env Sustain; the
+Env and VelTrack values work only with `EnvOverride` / `VelTrackOverride` 1 (a patch sets them).
+
+**In Live.** The VST3 slots 33 + n are shared by all types and Serum renames them with the type: `A WT Pos`
+is `A Density` on a granular osc, `A Uni WT Pos` is `A Grain Length`, `A Param44`... the rest. The
+`parameters` of `live_serum_patch` and `expose` of a `live_chain_apply` step with a `patch` take the
+renamed ones.
+
+**Warp menus.** Granular, Sample and MultiSample have the filter, distortion, FM / FME / FML / PD / AM / RM
+modes; Spectral has its own first (Smear, Gate, Shepard, Formant...); the lists are `WARP_MENU` in
+`serum2/schema.py`. `_OSC` / `_OSC2` are the other two oscillators in order: on osc B, `kFM_OSC` is
+"FM (A)" and `kFM_OSC2` "FM (C)".
+
+Serum ignores an unknown menu value and clamps an out-of-range number, both without a message.
+`build_patch` refuses them.
+
 ## Content files
 
 - **Wavetables.** `relativePathToWT` is relative to `<Serum 2 Presets>/Tables`, for example
@@ -204,5 +269,6 @@ DarkLive looks in `~/Documents/Xfer/Serum 2 Presets` (and the `%PUBLIC%` / `/Lib
   window shows other numbers for MG Low 6 (plain 0.58 shown as 3000 Hz, where the parameter says
   800 Hz); that window was not read here, so per-type labels of the GUI are not mapped yet. FX
   Filter uses the same plain scale (its slots show no Hz through Live).
-- Granular, MultiSample, Sample and Spectral oscillators, the arpeggiator and the clip player are
-  reachable only through `raw`.
+- Sample slicing, sample gain / trim, the Spectral filter curve, the arpeggiator and the clip player
+  are reachable only through `raw`. Tempo-locked scanning (`scan_tempo_lock`) is written as in the
+  factory presets, but its speed was not measured: the offline host has no running tempo.

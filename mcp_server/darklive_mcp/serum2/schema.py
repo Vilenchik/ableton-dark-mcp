@@ -25,8 +25,9 @@ OSC_LABEL = {0: "A", 1: "B", 2: "C", 3: "Noise", 4: "Sub"}
 OSC_PARAMS = {
     0: "Enable", 1: "Volume", 2: "Pan", 3: "Octave", 4: "Pitch", 5: "Fine", 6: "CoarsePit",
     7: "PitchRatio", 8: "HzOffset", 9: "PitchTrack", 10: "Start", 11: "End", 12: "Reverse",
-    13: "ScanRate", 14: "ScanBPMRate", 16: "Position", 17: "LoopStart", 18: "LoopEnd",
-    19: "LoopCrossfade", 20: "LoopMode", 24: "Unison", 25: "UnisonStack", 26: "Detune",
+    13: "ScanRate", 14: "ScanBPMRate", 15: "ScanKeyTrack", 16: "Position", 17: "LoopStart",
+    18: "LoopEnd", 19: "LoopCrossfade", 20: "LoopMode", 21: "LoopStartLink",
+    22: "SlicingSingleSlice", 23: "SlicingPlayToEnd", 24: "Unison", 25: "UnisonStack", 26: "Detune",
     27: "DetuneWid", 28: "UnisonStereo", 29: "UnisonSpan", 30: "RandomStart",
     31: "UnisonWarp", 32: "UnisonWarp2",
 }
@@ -153,7 +154,11 @@ OSC_ALIASES = {
     "randomstart": "RandomStart", "unisonwarp": "UnisonWarp", "unisonwarp2": "UnisonWarp2",
     "start": "Start", "end": "End", "reverse": "Reverse", "scanrate": "ScanRate",
     "position": "Position", "loopstart": "LoopStart", "loopend": "LoopEnd",
-    "loopmode": "LoopMode", "loopcrossfade": "LoopCrossfade",
+    "loopmode": "LoopMode", "loopcrossfade": "LoopCrossfade", "loop": "LoopMode",
+    "crossfade": "LoopCrossfade", "xfade": "LoopCrossfade", "scan": "ScanRate",
+    "scanbpmrate": "ScanBPMRate", "scantempolock": "ScanTempoLock",
+    "scankeytrack": "ScanKeyTrack", "manualposition": "ManualPositionMode",
+    "pitchtracking": "PitchTrack",
 }
 WT_ALIASES = {
     "wtpos": "TablePos", "position": "TablePos", "tablepos": "TablePos", "pos": "TablePos",
@@ -308,8 +313,11 @@ ENUMS = {
     "Osc.UnisonStack": ["kOctave1", "kCenter12", "kOctaveFifth1", "kOctaveFifth2",
                         "kOctaveFifth3", "kOctave2", "kOctave3"],
     "Osc.DetuneMode": ["kDetuneRandom", "kDetuneSuper", "kDetuneExp", "kDetuneInv"],
-    "Osc.LoopMode": ["kForward", "kPingPong", "kTailed", "kReverse"],
-    "Osc.Type": ["kOsc_MultiSample", "kOsc_Sample", "kOsc_Granular", "kOsc_Spectral"],
+    "Osc.LoopMode": ["kNone", "kForward", "kReverse", "kPingPong", "kTailed"],
+    "GranularOsc.WindowShape": ["kWindowHann", "kWindowWelch", "kWindowGaussian",
+                                "kWindowBlackmanHarris", "kWindowSinc", "kWindowTukey",
+                                "kWindowTriangle", "kWindowTrapezoid", "kWindowExpDec",
+                                "kWindowExpDecRev"],
     "SubOsc.Shape": ["kTriangle", "kRoundRect", "kSaw", "kSquare", "kPulse"],
     "NoiseOsc.NoiseType": ["White", "Geiger", "Pink", "Brown"],
     "LFO.Mode": ["Free", "Envelope"],
@@ -432,4 +440,192 @@ PITCH_SPAN_ST: dict[tuple[str, str], float] = {
     ("Oscillator", "Pitch"): 24.0,
     ("Oscillator", "Octave"): 96.0,
     ("Oscillator", "Fine"): 2.0,
+}
+
+# --------------------------------------------------------------------------------------
+# sample-based oscillators (Granular, Sample, MultiSample, Spectral)
+# --------------------------------------------------------------------------------------
+
+#: friendly type -> (kParamType value, None = absent = wavetable; sub-module of Oscillator<n>)
+OSC_TYPES: dict[str, tuple[str | None, str]] = {
+    "wavetable": (None, "WTOsc"), "wt": (None, "WTOsc"),
+    "granular": ("kOsc_Granular", "GranularOsc"), "sample": ("kOsc_Sample", "SampleOsc"),
+    "multisample": ("kOsc_MultiSample", "MultiSampleOsc"),
+    "spectral": ("kOsc_Spectral", "SpectralOsc"),
+}
+#: file types Serum 2.0.23 plays in a sample oscillator (an .mp3 loads but stays silent)
+SAMPLE_SUFFIXES = (".wav", ".flac", ".aif", ".aiff", ".ogg")
+
+_WARP_IDS = {0: "Warp", 1: "WarpVar", 2: "WarpMenu", 3: "Warp2", 4: "WarpVar2", 5: "WarpMenu2"}
+#: sub-module parameter index -> kParam name (mod dest id; VST3 osc index - 33)
+SAMPLE_OSC_PARAMS: dict[str, dict[int, str]] = {
+    "GranularOsc": {
+        **_WARP_IDS, 6: "Density", 7: "GrainLength", 8: "GrainReverse", 9: "WindowParam",
+        10: "WindowSkew", 11: "WindowShape", 12: "RandomOffset", 13: "RandomDir",
+        14: "RandomPitch", 15: "RandomGrainLength", 16: "RandomPan", 17: "RandomGain",
+        18: "RandomWindowAmount", 19: "RandomWindowSkew", 20: "RandomWarp", 21: "RandomWarp2",
+    },
+    "SampleOsc": dict(_WARP_IDS),
+    "MultiSampleOsc": {
+        **_WARP_IDS, 6: "TimbreShift", 7: "RandomPhase", 8: "EnvOverride", 9: "EnvDelay",
+        10: "EnvAttack", 11: "EnvHold", 12: "EnvDecay", 13: "EnvSustain", 14: "EnvRelease",
+        15: "VelTrackOverride", 16: "VelTrack",
+    },
+    "SpectralOsc": {**_WARP_IDS, 6: "SpecFltShift", 7: "SpecFltWetDry", 8: "FreqLo",
+                    9: "FreqHi"},
+}
+#: names of the VST3 slots 6.. of osc A / B / C in the parameter map, which was read with
+#: wavetable oscillators; Serum renames them with the type ("A WT Pos" -> "A Density")
+OSC_SLOT_NAMES = {6: "WT Pos", 7: "Uni WT Pos", 8: "Phase", 9: "Rand Phase",
+                  **{i: "Param%d" % (34 + i) for i in range(10, 22)}}
+_WARP_ALIASES = {
+    "warp": "Warp", "warpamount": "Warp", "warpmode": "WarpMenu", "warpmenu": "WarpMenu",
+    "warpvar": "WarpVar", "warp2": "Warp2", "warp2amount": "Warp2", "warp2mode": "WarpMenu2",
+    "warp2var": "WarpVar2",
+}
+SAMPLE_OSC_ALIASES: dict[str, dict[str, str]] = {
+    module: {**{p.lower(): p for p in table.values()}, **_WARP_ALIASES}
+    for module, table in SAMPLE_OSC_PARAMS.items()
+}
+SAMPLE_OSC_ALIASES["GranularOsc"].update({
+    "grains": "Density", "grainsize": "GrainLength", "length": "GrainLength",
+    "size": "GrainLength", "window": "WindowShape", "windowamount": "WindowParam",
+    "windowamt": "WindowParam", "randposition": "RandomOffset", "randomposition": "RandomOffset",
+    "randoffset": "RandomOffset", "spray": "RandomOffset", "randdir": "RandomDir",
+    "randomdirection": "RandomDir", "randpitch": "RandomPitch",
+    "randlength": "RandomGrainLength", "randomlength": "RandomGrainLength",
+    "randpan": "RandomPan", "randgain": "RandomGain", "randomlevel": "RandomGain",
+    "randwindow": "RandomWindowAmount", "randomwindow": "RandomWindowAmount",
+    "randskew": "RandomWindowSkew", "randomskew": "RandomWindowSkew",
+    "randwarp": "RandomWarp", "randwarp2": "RandomWarp2", "densitymode": "DensityMode",
+    "lengthmode": "LengthMode",
+})
+SAMPLE_OSC_ALIASES["MultiSampleOsc"].update({
+    "timbre": "TimbreShift", "randphase": "RandomPhase", "velocitytrack": "VelTrack",
+    "delay": "EnvDelay", "attack": "EnvAttack", "hold": "EnvHold", "decay": "EnvDecay",
+    "sustain": "EnvSustain", "release": "EnvRelease",
+})
+SAMPLE_OSC_ALIASES["SpectralOsc"].update({
+    "specfltcutoff": "SpecFltShift", "filtershift": "SpecFltShift", "filtercutoff": "SpecFltShift", "filtermix": "SpecFltWetDry",
+    "low": "FreqLo", "high": "FreqHi", "phaselock": "PhaseLock", "transients": "Transients",
+})
+
+#: warp menu as Serum shows it on osc A -> kParamWarpMenu value. "(B)" / "(C)" are the two
+#: other oscillators in order (on osc B: A and C, on osc C: A and B)
+_WARP_COMMON: list[tuple[str, str]] = [
+    ("LPF", "kFilterLPF"), ("HPF", "kFilterHPF"), ("Tube", "kDistTube"),
+    ("Soft Clip", "kDistSoftClip"), ("Hard Clip", "kDistHardClip"), ("Diode 1", "kDistDiode1"),
+    ("Diode 2", "kDistDiode2"), ("Linear Fold", "kDistLinFold"), ("Sine Fold", "kDistSinFold"),
+    ("Zero-Square", "kDistZeroSquare"), ("Asym", "kDistAsym"), ("Rectify", "kDistRectify"),
+    ("Sine Shaper", "kDistSineShaper"), ("Stomp Box", "kDistStompBox"),
+    ("Tape Sat.", "kDistTapeSat"), ("Soft Sat.", "kDistSoftSat"), ("FM (B)", "kFM_OSC"),
+    ("FM (C)", "kFM_OSC2"), ("FM (Noise)", "kFM_NOISE"), ("FM (Sub)", "kFM_SUB"),
+    ("FM (Filter 1)", "kFM_FILT1"), ("FM (Filter 2)", "kFM_FILT2"), ("FME (B)", "kFMX_OSC"),
+    ("FME (C)", "kFMX_OSC2"), ("FME (Noise)", "kFMX_NOISE"), ("FME (Sub)", "kFMX_SUB"),
+    ("FME (Filter 1)", "kFMX_FILT1"), ("FME (Filter 2)", "kFMX_FILT2"), ("FML (B)", "kFMP_OSC"),
+    ("FML (C)", "kFMP_OSC2"), ("FML (Noise)", "kFMP_NOISE"), ("FML (Sub)", "kFMP_SUB"),
+    ("FML (Filter 1)", "kFMP_FILT1"), ("FML (Filter 2)", "kFMP_FILT2"), ("PD (B)", "kPD_OSC"),
+    ("PD (C)", "kPD_OSC2"), ("PD (Noise)", "kPD_NOISE"), ("PD (Sub)", "kPD_SUB"),
+    ("PD (Filter 1)", "kPD_FILT1"), ("PD (Filter 2)", "kPD_FILT2"), ("PD (Self)", "kSelfPD"),
+    ("AM (B)", "kAM_OSC"), ("AM (C)", "kAM_OSC2"), ("AM (Noise)", "kAM_NOISE"),
+    ("AM (Sub)", "kAM_SUB"), ("AM (Filter 1)", "kAM_FILT1"), ("AM (Filter 2)", "kAM_FILT2"),
+    ("RM (B)", "kRM_OSC"), ("RM (C)", "kRM_OSC2"), ("RM (Noise)", "kRM_NOISE"),
+    ("RM (Sub)", "kRM_SUB"), ("RM (Filter 1)", "kRM_FILT1"), ("RM (Filter 2)", "kRM_FILT2"),
+]
+#: only in the wavetable oscillator
+_WARP_WT: list[tuple[str, str]] = [
+    ("Sync", "kSync"), ("Bend +", "kBendPos"), ("Bend -", "kBendNeg"),
+    ("Bend +/-", "kBendPosNeg"), ("PWM", "kPWM"), ("Asym +", "kASYMPos"), ("Asym -", "kASYMNeg"),
+    ("Asym +/-", "kASYMPosNeg"), ("Flip", "kFlip"), ("Mirror", "kDLM"), ("Remap 1", "kRemap_1"),
+    ("Remap 2", "kRemap_2"), ("Remap 3", "kRemap_3"), ("Remap 4", "kRemap_4"),
+    ("Quantize", "kQuantize"), ("Odd/Even", "kEvenOdd"),
+]
+#: only in the spectral oscillator
+_WARP_SPECTRAL: list[tuple[str, str]] = [
+    ("Detune +/-", "kDetune"), ("Smear", "kSmear"), ("Spread +/-", "kSpread"),
+    ("Harmonics", "kAddharmonics"), ("Subharm", "kAddsubharmonics"), ("Gate", "kGate"),
+    ("Robotize", "kRobotize"), ("Shift", "kSpectralShift"), ("Mirror", "kMirror"),
+    ("Peak Follow", "kPeakFollow"), ("Peak Oct +12", "kPeakOctaveUp"),
+    ("Peak Oct -12", "kPeakOctaveDown"), ("Peak Hmx +12", "kPeakHarmUp"),
+    ("Peak Hmx -12", "kPeakHarmDown"), ("Harm Sweep", "kPeakHarmSweep"),
+    ("Shepard", "kShepardNarrow"), ("Shepard W", "kShepardFilter"), ("Comb", "kSpectralComb"),
+    ("Pitch Blend", "kSpectralPitchShift"), ("Pitch Shift", "kSpectralPitchShiftNew"),
+    ("Phase Twist", "kSpectralPhaseTwist"), ("Formant", "kSpectralFormantShift"),
+    ("Mask (B)", "kMask_OSC"), ("Mask (C)", "kMask_OSC2"), ("Mask (Noise)", "kMask_NOISE"),
+    ("Mask (Sub)", "kMask_SUB"), ("Mask (Filter 1)", "kMask_FILT1"),
+    ("Mask (Filter 2)", "kMask_FILT2"), ("Voc (B)", "kVocode_OSC"), ("Voc (C)", "kVocode_OSC2"),
+    ("Voc (Noise)", "kVocode_NOISE"), ("Voc (Sub)", "kVocode_SUB"),
+    ("Voc (Filter 1)", "kVocode_FILT1"), ("Voc (Filter 2)", "kVocode_FILT2"),
+]
+WARP_MENU: dict[str, dict[str, str]] = {
+    "WTOsc": dict(_WARP_WT + _WARP_COMMON), "SpectralOsc": dict(_WARP_SPECTRAL + _WARP_COMMON),
+    **{m: dict(_WARP_COMMON) for m in ("GranularOsc", "SampleOsc", "MultiSampleOsc")},
+}
+for _m, _menu in WARP_MENU.items():
+    ENUMS[_m + ".WarpMenu"] = ENUMS[_m + ".WarpMenu2"] = list(_menu.values())
+
+#: enums whose value list is complete: anything else is refused (Serum ignores it silently)
+CLOSED_ENUMS = {("Osc", "LoopMode"), ("GranularOsc", "WindowShape"),
+                ("GranularOsc", "UnisonTrigPattern"),
+                *((m, p) for m in WARP_MENU for p in ("WarpMenu", "WarpMenu2"))}
+ENUM_ALIASES = {
+    ("Osc", "LoopMode"): {"off": "kNone", "oneshot": "kNone", "false": "kNone", "0": "kNone",
+                          "on": "kForward", "true": "kForward", "1": "kForward",
+                          "fwd": "kForward", "fwdloop": "kForward", "forwardloop": "kForward",
+                          "rev": "kReverse", "revloop": "kReverse", "fwdrev": "kPingPong",
+                          "fwdrevloop": "kPingPong"},
+    ("GranularOsc", "WindowShape"): {v[7:].lower(): v
+                                     for v in ENUMS["GranularOsc.WindowShape"]},
+}
+
+#: grain density: plain = 1000 x^4 (x = knob 0..1). Free shows it as Hz, Grains as 30 x grains
+#: (the default, 3.9 = 7.5 grains), BPM as a division. Grain length: plain = 10 x^4 seconds;
+#: Percent shows 800 x^2 % (5 + 795 x^2 below x = 0.5), BPM a division.
+DENSITY_MAX_HZ = 1000.0
+DENSITY_MAX_GRAINS = 30.0
+GRAIN_LENGTH_MAX_S = 10.0
+DENSITY_MODES = {"grains": "kDensityGrains", "free": "kDensityFree", "hz": "kDensityFree",
+                 "bpm": "kDensityBPM", "sync": "kDensityBPM"}
+LENGTH_MODES = {"free": "kLengthFree", "time": "kLengthFree", "ms": "kLengthFree",
+                "bpm": "kLengthBPM", "sync": "kLengthBPM", "percent": "kLengthPercent",
+                "%": "kLengthPercent"}
+#: x where each length division starts (density uses LFO_SYNC_BANDS)
+LENGTH_SYNC_BANDS = [
+    (0.0, "fast"), (0.0125, "1/256"), (0.085, "1/128"), (0.155, "1/64"), (0.2275, "1/32"),
+    (0.3, "1/16"), (0.37, "1/8"), (0.4425, "1/4"), (0.5125, "1/2"), (0.585, "1 bar"),
+    (0.655, "2 bar"), (0.7275, "4 bar"), (0.8, "8 bar"), (0.87, "16 bar"), (0.9425, "32 bar"),
+]
+#: kParamScanBPMRate 0..6
+SCAN_DIVISIONS = ["8 bar", "4 bar", "2 bar", "1 bar", "1/2", "1/4", "1/8"]
+
+#: (module, kParam suffix) -> plain range, read from the parameter displays of 2.0.23. Serum
+#: clamps or ignores what is outside without a message, so the builder refuses it.
+_PCT, _BI = (0.0, 100.0), (-100.0, 100.0)
+RANGES: dict[tuple[str, str], tuple[float, float]] = {
+    ("Osc", "Volume"): (0.0, 1.0), ("Osc", "Pan"): (-50.0, 50.0), ("Osc", "Octave"): (-4.0, 4.0),
+    ("Osc", "Pitch"): (-12.0, 12.0), ("Osc", "Fine"): _BI, ("Osc", "CoarsePit"): (-64.0, 64.0),
+    ("Osc", "PitchRatio"): (-1.0, 64.0), ("Osc", "HzOffset"): (-1000.0, 1000.0),
+    ("Osc", "Unison"): (1.0, 16.0), ("Osc", "Detune"): (0.0, 1.0),
+    ("Osc", "ScanRate"): (-200.0, 200.0), ("Osc", "ScanBPMRate"): (0.0, 6.0),
+    ("Osc", "SlicingSingleSlice"): _PCT,
+    **{("Osc", p): _PCT for p in ("DetuneWid", "Start", "End", "Position", "LoopStart",
+                                  "LoopEnd", "LoopCrossfade", "RandomStart")},
+    **{("Osc", p): _BI for p in ("UnisonStereo", "UnisonSpan", "UnisonWarp", "UnisonWarp2")},
+    ("WTOsc", "TablePos"): (1.0, 256.0), ("WTOsc", "InitialPhase"): (0.0, 360.0),
+    ("WTOsc", "RandomPhase"): _PCT, ("WTOsc", "UnisonWTPos"): _BI,
+    **{(m, p): (0.0, 1.0) for m in WARP_MENU for p in ("Warp", "WarpVar", "Warp2", "WarpVar2")},
+    ("GranularOsc", "Density"): (0.0, DENSITY_MAX_HZ),
+    ("GranularOsc", "GrainLength"): (0.0, GRAIN_LENGTH_MAX_S),
+    ("GranularOsc", "WindowParam"): _PCT, ("GranularOsc", "WindowSkew"): _BI,
+    ("GranularOsc", "RandomPitch"): (0.0, 12.0),
+    **{("GranularOsc", p): _PCT for p in (
+        "RandomOffset", "RandomDir", "RandomGrainLength", "RandomPan", "RandomGain",
+        "RandomWindowAmount", "RandomWindowSkew", "RandomWarp", "RandomWarp2")},
+    ("MultiSampleOsc", "TimbreShift"): (-64.0, 64.0), ("MultiSampleOsc", "RandomPhase"): _PCT,
+    ("MultiSampleOsc", "EnvDelay"): (0.0, 8.0), ("MultiSampleOsc", "EnvSustain"): (0.0, 1.0),
+    ("MultiSampleOsc", "VelTrack"): _PCT,
+    **{("MultiSampleOsc", p): (0.0, 32.0) for p in ("EnvAttack", "EnvHold", "EnvDecay",
+                                                    "EnvRelease")},
+    ("SpectralOsc", "SpecFltShift"): _BI, ("SpectralOsc", "SpecFltWetDry"): _PCT,
+    ("SpectralOsc", "FreqLo"): (10.0, 22050.0), ("SpectralOsc", "FreqHi"): (10.0, 22050.0),
 }

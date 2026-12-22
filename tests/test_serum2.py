@@ -511,3 +511,254 @@ def test_describe_shows_pitch_amounts():
     _header, body = codec.decode(built.processor)
     mods = P.describe_state(body)["mod"]
     assert [m.get("amount_pitch") for m in mods] == ["-12 st", "7 st", "±10 ct", None]
+
+
+# --------------------------------------------------------------------------- sample oscillators
+
+def _silent_wav(path: Path, frames: int = 4410, channels: int = 1) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as handle:
+        handle.setparams((channels, 2, 44100, 0, "NONE", ""))
+        handle.writeframes(b"\0\0" * frames * channels)
+    return path
+
+
+@pytest.fixture
+def content(tmp_path, monkeypatch):
+    """A small "Serum 2 Presets" folder; the real one, if any, is hidden."""
+    root = tmp_path / "Serum 2 Presets"
+    _silent_wav(root / "Samples" / "Factory" / "Test Brass C2.wav")
+    _silent_wav(root / "Tables" / "Test Table.wav", 2048)
+    multi = root / "Multisamples" / "Factory" / "Test Keys.sfz"
+    _silent_wav(multi.parent / "Test Keys Samples" / "a C3.wav")
+    multi.write_text("// made for a test sample=none.wav\n<group> amp_veltrack=35\n<region> "
+                     "sample=Test Keys Samples\\a C3.wav lokey=0 hikey=127\n", encoding="utf-8")
+    monkeypatch.setattr(P, "content_folders", lambda: [root])
+    return root
+
+
+def _osc(spec: dict, slot: int = 0) -> dict:
+    return _proc(P.build_patch({"osc": {"ABC"[slot]: spec}}))["Oscillator%d" % slot]
+
+
+def test_granular_with_a_user_sample_outside_the_serum_folder(content, tmp_path):
+    sample = _silent_wav(tmp_path / "мои сэмплы" / "choir.wav", 8820, 2)
+    osc = _osc({"type": "granular", "sample": str(sample), "density": "12 grains",
+                "grain_length": "180 ms", "scan_rate": "20 %", "loop": "pingpong",
+                "window": "Gaussian", "random_pan": 60, "rand_pitch": "0.5", "start": "10 %"})
+    inner = osc["GranularOsc0"]
+    assert osc["plainParams"]["kParamType"] == "kOsc_Granular"
+    assert osc["plainParams"]["kParamLoopMode"] == "kPingPong"
+    assert osc["plainParams"]["kParamStart"] == 10.0
+    assert inner["samplePath"] == str(sample) and "samplePathRelative" not in inner
+    assert (inner["numChannels"], inner["numFrames"], inner["sampleRate"]) == (2, 8820, 44100)
+    params = inner["plainParams"]
+    assert params["kParamDensity"] == pytest.approx(25.6)
+    assert params["kParamGrainLength"] == pytest.approx(0.18)
+    assert params["kParamWindowShape"] == "kWindowGaussian"
+    assert params["kParamRandomPan"] == 60.0 and params["kParamRandomPitch"] == 0.5
+    assert "kParamDensityMode" not in params and "kParamLengthMode" not in params
+
+
+def test_serum_folder_samples_are_relative_and_take_the_root_from_the_name(content):
+    full = content / "Samples" / "Factory" / "Test Brass C2.wav"
+    for name in ("Test Brass C2", "Factory/Test Brass C2.wav", str(full)):
+        inner = _osc({"type": "spectral", "sample": name})["SpectralOsc0"]
+        assert inner["samplePathRelative"] == "Factory/Test Brass C2.wav"
+        assert inner["baseNote"] == 48 and "samplePath" not in inner and inner["flex"]
+    inner = _osc({"type": "sample", "sample": "Test Brass C2", "root": "F#3"})["SampleOsc0"]
+    assert inner["baseNote"] == 66
+
+
+@pytest.mark.parametrize("values, density, length, labels", [
+    ({}, None, None, ("7.5 grains", "625 ms")),
+    ({"density": 30}, None, None, ("30 grains", "625 ms")),
+    ({"density": "20 Hz", "grain_length": "150 %"}, "kDensityFree", "kLengthPercent",
+     ("20 Hz", "150 %")),
+    ({"density": "1/16", "grain_length": "1 bar"}, "kDensityBPM", "kLengthBPM",
+     ("1/16", "1 bar")),
+    ({"density": 440, "density_mode": "hz", "size": "2 s"}, "kDensityFree", None,
+     ("440 Hz", "2.00 s")),
+    ({"size": "400 %"}, None, "kLengthPercent", ("7.5 grains", "400 %")),
+])
+def test_density_and_length_units(content, values, density, length, labels):
+    osc = _osc({"type": "granular", "sample": "Test Brass C2", **values})
+    params = osc["GranularOsc0"]["plainParams"]
+    params = params if isinstance(params, dict) else {}
+    assert params.get("kParamDensityMode") == density
+    assert params.get("kParamLengthMode") == length
+    assert (P.grain_label("Density", params), P.grain_label("GrainLength", params)) == labels
+
+
+@pytest.mark.parametrize("bands", [P.S.LFO_SYNC_BANDS, P.S.LENGTH_SYNC_BANDS])
+def test_every_grain_division_lands_in_its_own_band(bands):
+    density = bands is P.S.LFO_SYNC_BANDS
+    for _start, label in bands:
+        params: dict = {}
+        P._grain_time("Density" if density else "GrainLength", label, params, False, "A")
+        assert P.grain_label("Density" if density else "GrainLength", params) == label
+
+
+def test_position_turns_on_manual_mode(content):
+    spec = {"type": "granular", "sample": "Test Brass C2", "position": 40}
+    assert _osc(spec)["plainParams"]["kParamManualPositionMode"] == 1.0
+    assert _osc({**spec, "manual_position": False})["plainParams"][
+        "kParamManualPositionMode"] == 0.0
+    with pytest.raises(P.PatchError, match="use start"):
+        _osc({**spec, "type": "sample"})
+
+
+def test_multisample_from_sfz(content, tmp_path):
+    osc = _osc({"type": "multisample", "sample": "Test Keys", "env_attack": "200 ms",
+                "env_sustain": "-12 dB", "vel_track": 50}, 1)
+    inner = osc["MultiSampleOsc1"]
+    assert osc["plainParams"]["kParamType"] == "kOsc_MultiSample"
+    assert inner["sfzPathRelative"] == "Factory/Test Keys.sfz"
+    assert inner["plainParams"]["kParamEnvOverride"] == 1.0
+    assert inner["plainParams"]["kParamVelTrackOverride"] == 1.0
+    assert inner["plainParams"]["kParamEnvSustain"] == pytest.approx(0.5012, abs=1e-3)
+    sfz = tmp_path / "own.sfz"
+    sfz.write_text("<region> sample=gone.wav\n", encoding="utf-8")
+    with pytest.raises(P.PatchError, match="missing: gone.wav"):
+        _osc({"multisample": str(sfz)})
+    _silent_wav(tmp_path / "gone.wav")
+    assert _osc({"multisample": str(sfz)})["MultiSampleOsc0"]["sfzPath"] == str(sfz)
+
+
+def test_warp_names_follow_the_menu_of_each_type(content):
+    base = {"sample": "Test Brass C2"}
+    inner = _osc({"type": "spectral", "warp": "Smear", "warp_amount": 0.4, **base})
+    assert inner["SpectralOsc0"]["plainParams"] == {"kParamWarpMenu": "kSmear",
+                                                    "kParamWarp": 0.4}
+    for slot, name, value in ((0, "FM (B)", "kFM_OSC"), (1, "FM (A)", "kFM_OSC"),
+                              (1, "FM (C)", "kFM_OSC2"), (2, "RM (B)", "kRM_OSC2"),
+                              (0, "tape sat", "kDistTapeSat"), (0, "fm (osc)", "kFM_OSC")):
+        inner = _osc({"type": "granular", "warp": name, **base}, slot)["GranularOsc%d" % slot]
+        assert inner["plainParams"]["kParamWarpMenu"] == value
+    with pytest.raises(P.PatchError, match="oscillator itself"):
+        _osc({"type": "granular", "warp": "FM (A)", **base})
+    with pytest.raises(P.PatchError, match="unknown value 'smear'"):
+        _osc({"type": "granular", "warp": "smear", **base})
+    params = _osc({"warp": "off", "wt_pos": 5})["WTOsc0"]["plainParams"]
+    assert "kParamWarpMenu" not in params
+
+
+@pytest.mark.parametrize("spec, message", [
+    ({"type": "granulator"}, "unknown type 'granulator'"),
+    ({"type": "granular"}, "needs a \"sample\""),
+    ({"sample": "Test Brass C2"}, "a sample needs a type"),
+    ({"type": "granular", "wavetable": "Test Table"}, "not a wavetable"),
+    ({"type": "wavetable", "sample": "Test Brass C2"}, "takes \"wavetable\""),
+    ({"type": "granular", "sample": "No Such Sample"}, "no Samples file matches"),
+    ({"type": "granular", "sample": "C:/nope/none.wav"}, "file not found"),
+    ({"type": "granular", "sample": "/nope/none.wav"}, "file not found|no Samples file"),
+    ({"type": "granular", "sample": "Test Brass C2", "density": "31 grains"}, "out of range"),
+    ({"type": "granular", "sample": "Test Brass C2", "density": "2 kHz"}, "out of range"),
+    ({"type": "granular", "sample": "Test Brass C2", "density": "80 ms"}, "cannot use"),
+    ({"type": "granular", "sample": "Test Brass C2", "density": "lots"}, "cannot read"),
+    ({"type": "granular", "sample": "Test Brass C2", "grain_length": 80}, '80 ms'),
+    ({"type": "granular", "sample": "Test Brass C2", "density": "20 Hz",
+      "density_mode": "bpm"}, "does not fit"),
+    ({"type": "granular", "sample": "Test Brass C2", "random_pan": 300}, "out of range"),
+    ({"type": "granular", "sample": "Test Brass C2", "random_pan": "3 Hz"}, "percentage"),
+    ({"type": "granular", "sample": "Test Brass C2", "window": "square"}, "unknown value"),
+    ({"type": "granular", "sample": "Test Brass C2", "loop": "sideways"}, "unknown value"),
+    ({"type": "granular", "sample": "Test Brass C2", "wt_pos": 3}, "unknown parameter"),
+    ({"type": "granular", "sample": "Test Brass C2", "root": "H2"}, "not a note"),
+    ({"type": "granular", "sample": "Test Brass C2", "scan_rate": 300}, "out of range"),
+    ({"type": "sample", "sample": "Test Brass C2", "density": 4}, "unknown parameter"),
+    ({"type": "spectral", "sample": "Test Brass C2", "freq_hi": "30 kHz"}, "out of range"),
+    ({"level": "+3 dB"}, "out of range"), ({"octave": 7}, "out of range"),
+])
+def test_bad_sample_oscillators_fail_before_writing(content, spec, message):
+    with pytest.raises(P.PatchError, match=message):
+        P.build_patch({"osc": {"A": spec}})
+
+
+def test_unplayable_files_are_refused(content, tmp_path):
+    for name, data, message in (("a.mp3", b"ID3", "stays silent"), ("b.wav", b"junk", "not a WAV"),
+                                ("c.wav", b"RIFF\0\0\0\0WAVEfmt ", "no audio|cannot read")):
+        (tmp_path / name).write_bytes(data)
+        with pytest.raises(P.PatchError, match=message):
+            _osc({"type": "sample", "sample": str(tmp_path / name)})
+    with pytest.raises(P.PatchError, match="no audio data"):
+        _osc({"type": "sample", "sample": str(_silent_wav(tmp_path / "empty.wav", 0))})
+    with pytest.raises(P.PatchError, match="is a folder"):
+        _osc({"type": "sample", "sample": str(tmp_path)})
+
+
+def test_audio_info_reads_aiff(tmp_path):
+    path = tmp_path / "x.aif"
+    comm = struct.pack(">hIh", 2, 1234, 16) + struct.pack(">HQ", 16383 + 15, 44100 << 48)
+    path.write_bytes(b"FORM\0\0\0\0AIFF" + b"NAME" + struct.pack(">I", 3) + b"abc\0"
+                     + b"COMM" + struct.pack(">I", 18) + comm)
+    assert P.audio_info(path) == {"numChannels": 2, "numFrames": 1234, "sampleRate": 44100}
+
+
+@pytest.mark.parametrize("spec, dest, expected", [
+    ("granular", "A Density", ("GranularOsc", 0, 6, "Density")),
+    ("granular", "A Grain Length", ("GranularOsc", 0, 7, "GrainLength")),
+    ("granular", "A Random Pan", ("GranularOsc", 0, 16, "RandomPan")),
+    ("granular", "A Warp", ("GranularOsc", 0, 0, "Warp")),
+    ("granular", "A Scan Rate", ("Oscillator", 0, 13, "ScanRate")),
+    ("granular", "A Start", ("Oscillator", 0, 10, "Start")),
+    ("granular", "A Fine", ("Oscillator", 0, 5, "Fine")),
+    ("spectral", "A Freq Hi", ("SpectralOsc", 0, 9, "FreqHi")),
+    ("sample", "A Loop Start", ("Oscillator", 0, 17, "LoopStart")),
+])
+def test_sample_oscillator_mod_dests(content, spec, dest, expected):
+    state = P.build_patch({"osc": {"A": {"type": spec, "sample": "Test Brass C2"}}}).state
+    assert P.parse_dest(state, dest) == expected
+    assert P.parse_dest(P.build_patch({}).state, "A Position")[0] == "WTOsc"
+    with pytest.raises(P.PatchError, match="no wavetable position"):
+        P.parse_dest(state, "A WT Pos")
+
+
+def test_position_dest_needs_manual_mode(content):
+    spec = {"type": "granular", "sample": "Test Brass C2"}
+    mod = [{"source": "LFO 1", "dest": "A Position", "amount": 20}]
+    assert "manual position" in P.build_patch({"osc": {"A": spec}, "mod": mod}).state.warnings[0]
+    built = P.build_patch({"osc": {"A": {**spec, "position": 30}}, "mod": mod})
+    assert built.state.warnings == []
+    assert _proc(built)["ModSlot0"]["destModuleParamID"] == 16
+
+
+def test_describe_and_rebase_sample_oscillators(content, tmp_path):
+    built = P.build_patch({"osc": {"A": {"type": "granular", "sample": "Test Brass C2",
+                                         "density": "12 grains"}, "B": {"wt_pos": 3}}})
+    shown = P.describe_state(_proc(built))["osc"]
+    assert shown["A"]["type"] == "granular" and shown["B"]["type"] == "wavetable"
+    assert shown["A"]["sample"] == "Factory/Test Brass C2.wav" and shown["A"]["root"] == "C2"
+    assert shown["A"]["units"] == {"density": "12 grains", "grain_length": "625 ms"}
+    assert "wavetable" not in shown["A"] and shown["A"]["LoopMode"] == "kNone"
+    preset = tmp_path / "base.SerumPreset"
+    preset.write_bytes(built.serum_preset())
+    # a new sample keeps the type and settings, and drops what described the old file
+    sample = _silent_wav(tmp_path / "other.wav")
+    osc = _proc(P.build_patch({"base": str(preset),
+                               "osc": {"A": {"sample": str(sample)}}}))["Oscillator0"]
+    assert osc["GranularOsc0"]["samplePath"] == str(sample)
+    assert not {"samplePathRelative", "baseNote"} & set(osc["GranularOsc0"])
+    assert osc["GranularOsc0"]["plainParams"]["kParamDensity"] == pytest.approx(25.6)
+    back = _proc(P.build_patch({"base": str(preset),
+                                "osc": {"A": {"wavetable": "Test Table"}}}))["Oscillator0"]
+    assert "kParamType" not in back["plainParams"]
+    (content / "Samples" / "Factory" / "Test Brass C2.wav").unlink()
+    assert "not found" in P.build_patch({"base": str(preset)}).state.warnings[0]
+
+
+def test_exposed_slot_names_follow_the_oscillator_type(content):
+    built = P.build_patch({"osc": {"A": {"type": "granular", "sample": "Test Brass C2"},
+                                   "B": {"wt_pos": 3},
+                                   "C": {"type": "spectral", "sample": "Test Brass C2"}}})
+    types = P.sample_osc_types(built.state)
+    assert types == {"A": "GranularOsc", "C": "SpectralOsc"}
+    asked = ["sound_design", "A Density", "A Grain Length", "A Window Shape", "A Rand Warp 2",
+             "A Level", "A Warp", "B WT Pos", "C Freq Hi", "Filter 1 Freq"]
+    names = P.expose_names(asked, types)
+    assert names == ["sound_design", "A WT Pos", "A Uni WT Pos", "A Param45", "A Param55",
+                     "A Level", "A Warp", "B WT Pos", "C Rand Phase", "Filter 1 Freq"]
+    known = {p[0] for p in json.loads(MAP.read_text(encoding="utf-8"))["parameters"]}
+    assert set(names) - {"sound_design"} <= known
+    assert P.renamed_slots(["A WT Pos", "B WT Pos", "A Param45", "FX Main Param 1"],
+                           types) == ["A WT Pos", "A Param45"]

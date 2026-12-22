@@ -19,7 +19,8 @@ from typing import Any
 from . import bridge_call, drop_none, tool_error
 from ..client import BridgeClient
 from ..serum2 import codec
-from ..serum2.patch import PatchError, build_patch, describe_state, find_content, write_patch
+from ..serum2.patch import (PatchError, build_patch, describe_state, expose_names, find_content,
+                            renamed_slots, sample_osc_types, write_patch)
 
 _CALL_TIMEOUT = 45.0
 _POLL_SECONDS = 1.0
@@ -39,7 +40,7 @@ def build_files(patch: dict[str, Any], save_as: str | None = None,
     except OSError as error:
         raise PatchError("cannot write the patch file: %s" % error) from None
     return {"files": files, "applied": built.applied, "warnings": built.state.warnings,
-            "base": built.state.base}
+            "base": built.state.base, "osc_types": sample_osc_types(built.state)}
 
 
 def register(mcp: Any, bridge: BridgeClient) -> None:
@@ -73,6 +74,23 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                    "B": {...}, "C": {...},   (B/C/noise/sub switch on when given)
                    "noise": {"sample": "AC hum1", "level": 0.2, "pitch": 0.5},
                    "sub": {"shape": "square", "octave": -1, "level": "-6 dB"}},
+             osc A/B/C "type": "wavetable" (default) | "granular" | "sample" | "spectral" |
+             "multisample". The last four take a "sample": a FULL PATH anywhere on disk (WAV,
+             FLAC, AIFF, OGG; .mp3 stays silent) or a name in Serum's Samples folder;
+             multisample takes an .sfz. "root": "C3" sets the sample's key.
+               {"type": "granular", "sample": "D:/Samples/choir.wav", "loop": "pingpong",
+                "start": 10, "scan_rate": 20, "density": "12 grains", "grain_length": "180 ms",
+                "window": "gaussian", "random_offset": 25, "random_pitch": 0.1,
+                "random_pan": 60}
+             density: "12 grains" (0..30) | "20 Hz" (0..1000) | "1/16"; grain_length: "80 ms"
+             (to 10 s) | "150 %" (5..800) | "1/16". scan_rate -200..200 % (100 = real time,
+             0 = frozen at start). "position" (0..100) holds a fixed spot instead of scanning.
+             loop: off (DEFAULT: the note stops at the sample's end) | forward | reverse |
+             pingpong | tailed; loop_start, loop_end, crossfade 0..100. More granular:
+             grain_reverse, window_amount, window_skew, random_dir, random_length (0..100),
+             random_gain, random_window, random_skew, random_warp; random_pitch 0..12 st.
+             spectral: freq_lo, freq_hi (Hz), filter_shift, filter_mix, warp "smear"...;
+             multisample: timbre, random_phase, env_attack..env_release, vel_track.
            "filter": {"1": {"type": "MG Low 24", "cutoff": "800 Hz", "res": 30,
                             "drive": 20, "mix": 100, "input": ["A", "B", "sub"]},
                       "2": {...}},
@@ -88,7 +106,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                     "aux": "Mod Wheel", "curve": 30}],
              sources: Env 1-4, LFO 1-10, Macro 1-8, Velocity, Note, Mod Wheel, Aftertouch;
              dests: "A|B|C <Level|Pan|Octave|Semi|Coarse|Fine|Unison|Detune|Blend|Width|WT Pos|
-             Warp|Warp 2|Phase>", "Noise Level|Pitch", "Sub Level", "Filter 1|2 <Cutoff|Res|
+             Warp|Warp 2|Phase>", granular "A <Density|Grain Length|Window Skew|Random Offset|
+             Random Pitch|Random Pan|Scan Rate|Start|Position...>" (Position needs "position"
+             set), spectral "A Freq Lo|Freq Hi|Filter Shift", "Noise Level|Pitch", "Sub Level", "Filter 1|2 <Cutoff|Res|
              Drive|Var|Mix|Level>", "Env n <Attack..Release>", "LFO n <Rate|Smooth|Rise|
              Delay|Phase>", "Macro n", "<FX type> <param>" ("Delay Wet", "Reverb Size"),
              "FX main|bus1|bus2 <n> <param>", "A Bus1", "Main Vol", "Porta Time",
@@ -123,7 +143,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
            "raw": {"Global0": {"kParamOversampling": 2.0}}}
         Values: numbers are Serum's plain units (cutoff 0..1, times in s, %, ct); strings
         convert ("800 Hz", "20 ms", "-6 dB", "-inf dB", "30 %"). Unknown names fail with the
-        list of accepted ones; a value that is not a number where Serum needs one fails before
+        list of accepted ones; so do a missing file, an unknown osc type or menu value and an
+        osc value out of range; a value that is not a number where Serum needs one fails before
         anything is written (Serum would load such a patch as Init).
 
         Args:
@@ -132,7 +153,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             new_track: Create a new MIDI track for it.
             track_name: Name for the new track (default: the patch name).
             parameters: Parameters/groups to expose (as live_plugin_expose; default
-                ["sound_design"], max 128).
+                ["sound_design"], max 128). For a sample-based osc also its own names:
+                "A Density", "A Grain Length", "A Rand Pan", "B Freq Hi"...
             values: After loading, set exposed parameters by display text
                 ({"Filter 1 Freq": "900 Hz"}) — for tweaks Live should own (automation).
             replace: Replace Serum (or the DarkLive rack) already on the track.
@@ -178,7 +200,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             return {"dry_run": True, **report}
         args = {**drop_none(track=track, track_name=track_name or (
                     patch.get("name") if new_track else None)),
-                "parameters": parameters or ["sound_design"], "plugin": "Serum 2",
+                "parameters": expose_names(parameters or ["sound_design"], built["osc_types"]),
+                "plugin": "Serum 2",
                 "preset_file": built["files"]["vstpreset"], "replace": replace,
                 "new_track": new_track, "name": "Serum 2 Rack"}
         deadline = _time.monotonic() + wait_seconds
@@ -195,6 +218,11 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         out = {k: result.get(k) for k in ("status", "track", "device", "rack", "rack_name",
                                           "exposed_count", "state", "missing", "problems")
                if result.get(k) not in (None, [], {})}
+        renamed = renamed_slots(out.get("missing") or [], built["osc_types"])
+        if renamed:  # Serum names these slots after the oscillator type
+            out["missing"] = [m for m in out["missing"] if m not in renamed]
+            if not out["missing"]:
+                out.pop("missing")
         missing = out.get("missing") or []
         fx_slots = [m for m in missing if str(m).startswith("FX ") and " Param " in str(m)]
         if fx_slots:  # Serum renames its generic FX slots once FX modules are loaded
@@ -224,8 +252,8 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
     @mcp.tool()
     def live_serum_describe(source: str, detail: str = "summary") -> Any:
-        """Read a Serum 2 sound file and show what is in it: oscillators + wavetables,
-        filters, FX racks with their settings, mod-matrix routes, LFOs, Global/Voice
+        """Read a Serum 2 sound file and show what is in it: oscillators (type, wavetable or
+        sample, parameters; density / grain length with units), filters, FX racks with their settings, mod-matrix routes, LFOs, Global/Voice
         Control, macros. Use it to learn from a factory preset before writing a patch
         (sections map onto live_serum_patch), or to check a written patch.
 

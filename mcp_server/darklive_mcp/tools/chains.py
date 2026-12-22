@@ -198,12 +198,13 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                     **drop_none(plugin_format=step.get("plugin_format"), name=step.get("name"),
                                 editor_open=False)}
             if step.get("patch"):
-                from .serum import build_files  # local: serum imports nothing from here
+                from .serum import build_files, expose_names  # local: serum imports nothing from here
                 try:
                     built = await asyncio.to_thread(build_files, step["patch"])
                 except PatchError as error:
                     return tool_error("patch: %s" % error, cmd="chain.apply"), "patch"
                 args["preset_file"] = built["files"]["vstpreset"]
+                args["parameters"] = expose_names(args["parameters"], built["osc_types"])
             deadline = _time.monotonic() + _EXPOSE_WAIT
             while True:
                 result = await acall("plugin_racks.expose", args, _EXPOSE_TIMEOUT)

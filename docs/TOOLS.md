@@ -2513,7 +2513,7 @@ Bridge: `devices.set_parameters`, `plugin_racks.expose`, `plugins.set`
 
 #### `live_serum_describe`
 
-Read a Serum 2 sound file and show what is in it: oscillators + wavetables, filters, FX racks with their settings, mod-matrix routes, LFOs, Global/Voice Control, macros. Use it to learn from a factory preset before writing a patch (sections map onto live_serum_patch), or to check a written patch.
+Read a Serum 2 sound file and show what is in it: oscillators (type, wavetable or sample, parameters; density / grain length with units), filters, FX racks with their settings, mod-matrix routes, LFOs, Global/Voice Control, macros. Use it to learn from a factory preset before writing a patch (sections map onto live_serum_patch), or to check a written patch.
 
 | Argument | Type | Default |
 |---|---|---|
