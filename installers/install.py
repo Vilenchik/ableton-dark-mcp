@@ -70,6 +70,7 @@ MCP_MODULE = "darklive_mcp"
 SPLICE_NAME = "splice"
 SPLICE_URL = "https://mcp.splice.com/mcp"
 SKILL_NAME = "darklive"
+ELECTRONICS_NAME = "dark-electronics"
 SKILL_ZIP_NAME = "darklive-skill.zip"
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 DEFAULT_PORT = 9879
@@ -561,6 +562,32 @@ def tree_files(root: Path) -> Dict[str, bytes]:
     return result
 
 
+def electronics_tree(root: Path) -> Dict[str, Optional[bytes]]:
+    """Snapshot a local package, including empty directories, without following links."""
+    entries: Dict[str, Optional[bytes]] = {}
+
+    def visit(path: Path) -> None:
+        info = path.lstat()
+        name = path.relative_to(root).as_posix()
+        if stat.S_ISLNK(info.st_mode) or (
+                getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise InstallError("refusing linked skill path: %s" % path)
+        if stat.S_ISDIR(info.st_mode):
+            children = sorted(path.iterdir())
+            if path == root and not any(child.name == "SKILL.md" for child in children):
+                raise InstallError("%s has no SKILL.md -- left unchanged" % root)
+            entries[name] = None
+            for child in children:
+                visit(child)
+        elif stat.S_ISREG(info.st_mode):
+            entries[name] = path.read_bytes()
+        else:
+            raise InstallError("unsupported skill entry: %s" % path)
+
+    visit(root)
+    return entries
+
+
 def zip_bytes(files: Dict[str, bytes], prefix: str) -> bytes:
     """A deterministic zip (sorted names, fixed timestamps) of ``files`` under ``prefix/``."""
     import io
@@ -821,6 +848,11 @@ class Installer(Ops):
         remote_scripts = None
         if self.args.remote_script:
             remote_scripts = self.locate_remote_scripts()
+        if self.args.dark_electronics:
+            self.install_dark_electronics()
+            if not self.args.remote_script and not self.args.mcp:
+                # Local skill only: skip token, config and manifest writes.
+                return 0
         self.resolve_token(remote_scripts)
         self.resolve_settings(remote_scripts)
         if remote_scripts is not None:
@@ -840,6 +872,8 @@ class Installer(Ops):
 
     def validate(self) -> None:
         args = self.args
+        if args.dark_electronics_dir is not None and not args.dark_electronics:
+            raise InstallError("--dark-electronics-dir requires --dark-electronics codex or claude")
         if args.port is not None and not 1 <= args.port <= 65535:
             raise InstallError("--port must be between 1 and 65535 (got %d)" % args.port)
         if args.token is not None and not _TOKEN_RE.match(args.token):
@@ -1442,6 +1476,49 @@ class Installer(Ops):
             self.manual.append("Add Splice to Claude Code: " + self.host.quote(splice_add))
 
     # -- skill ---------------------------------------------------------------
+    def install_dark_electronics(self) -> None:
+        target = self.args.dark_electronics
+        base = (self.host.home / ".agents" / "skills" if target == "codex"
+                else claude_skills_dir(self.host))
+        dest = base / ELECTRONICS_NAME
+        source = self.args.dark_electronics_dir or SKILL_SOURCE.with_name(ELECTRONICS_NAME)
+        self.step("Installing dark-electronics for %s" % target)
+        try:
+            if str(source).startswith(("//", "\\\\")):
+                raise InstallError("--dark-electronics-dir requires a local directory")
+            source = source.expanduser()
+            files = electronics_tree(source)
+            text = (files.get("SKILL.md") or b"").decode("utf-8-sig")
+            header = re.match(r"\A---\r?\n(.*?)^---[ \t]*\r?$", text, re.M | re.S)
+            if not header or not re.search(r"(?m)^name:[ \t]*dark-electronics[ \t]*\r?$",
+                                           header.group(1)):
+                raise InstallError("%s needs SKILL.md with name: dark-electronics" % source)
+            if os.path.lexists(dest):
+                if electronics_tree(dest) != files:
+                    raise InstallError("%s differs from the package -- left unchanged" % dest)
+                self.info("unchanged: %s" % dest)
+                return
+            if source.resolve() in dest.resolve().parents:
+                raise InstallError("skill destination is inside the package: %s" % dest)
+            self.action("install %s from %s" % (dest, source))
+            if self.dry:
+                return
+            # Exclusive creation also protects files that appear after comparison.
+            dest.mkdir(parents=True, exist_ok=False)
+            for name, content in files.items():
+                if name == ".":
+                    continue
+                path = dest / name
+                if content is None:
+                    path.mkdir()
+                else:
+                    with path.open("xb") as stream:
+                        stream.write(content)
+                    shutil.copymode(source / name, path)
+        except (OSError, UnicodeError, RuntimeError) as error:
+            raise InstallError("could not install dark-electronics from %s to %s (%s)"
+                               % (source, dest, error)) from error
+
     def install_skill(self) -> None:
         """Deploy the DarkLive skill for Claude Code and package it for Claude Desktop.
 
@@ -1709,6 +1786,13 @@ def build_parser() -> argparse.ArgumentParser:
                         help="do not install the audio analysis libraries (numpy, scipy, "
                              "soundfile, pyloudnorm; ~150 MB) behind live_audio_analyze")
 
+    optional = parser.add_argument_group("Optional local skill")
+    optional.add_argument("--dark-electronics", choices=("codex", "claude"),
+                          help="install dark-electronics for Codex or Claude Code (off by default); "
+                               "use --no-mcp --no-remote-script for this skill alone")
+    optional.add_argument("--dark-electronics-dir", type=Path, metavar="DIR",
+                          help="local skill directory containing SKILL.md "
+                               "(default: .claude/skills/dark-electronics in the package)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print every action, write nothing")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
