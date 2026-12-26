@@ -36,6 +36,7 @@ BANDS: tuple[tuple[str, float, float, float], ...] = (
     ("high", 5000, 10000, -21.0), ("air", 10000, 20000, -27.0),
 )
 _ANALYSIS_RATE = 22050
+_TRUE_PEAK_FRAMES = 65536
 
 
 class MissingDependency(RuntimeError):
@@ -74,17 +75,28 @@ def _load(path: str, start: float, duration: float | None) -> tuple[Any, int, di
     return data, rate, meta
 
 
+def _true_peak(data: Any, signal: Any) -> float:
+    """Scan all channels at 4x with bounded resampling buffers."""
+    # At 4:1 the default resample_poly FIR spans 10 input frames on either side.
+    # Give it real context at internal cuts, then discard both resampled guards.
+    guard = 16
+    peak = 0.0
+    for start in range(0, len(data), _TRUE_PEAK_FRAMES):
+        end = min(start + _TRUE_PEAK_FRAMES, len(data))
+        lo = max(0, start - guard)
+        over = signal.resample_poly(data[lo:end + guard], 4, 1, axis=0)
+        core = over[4 * (start - lo):4 * (end - lo)]
+        peak = max(peak, float(abs(core).max()))
+    return peak
+
+
 def _loudness(data: Any, rate: int) -> dict[str, Any]:
     np, signal, _sf, pyln = _deps()
     peak = float(np.max(np.abs(data))) if data.size else 0.0
     rms = float(np.sqrt(np.mean(np.square(data, dtype=np.float64)))) if data.size else 0.0
     result: dict[str, Any] = {"peak_db": _db(peak), "rms_db": _db(rms)}
     if peak > 0:
-        # true peak: 4x oversample one second around the loudest sample
-        index = int(np.argmax(np.max(np.abs(data), axis=1)))
-        lo, hi = max(index - rate // 2, 0), min(index + rate // 2, len(data))
-        over = signal.resample_poly(data[lo:hi], 4, 1, axis=0)
-        result["true_peak_db"] = _db(max(float(np.max(np.abs(over))), peak))
+        result["true_peak_db"] = _db(max(_true_peak(data, signal), peak))
         result["crest_db"] = round(result["peak_db"] - result["rms_db"], 1)
     clipped = int(np.sum(np.abs(data) >= 0.999))
     if clipped:

@@ -107,6 +107,50 @@ def write_loop(path, seconds=12.0, bpm=124.0, rate=22050):
     return str(path)
 
 
+def test_true_peak_finds_late_intersample_peak():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("soundfile")
+    pytest.importorskip("pyloudnorm")
+    rate = 44100
+    data = np.zeros((4 * rate, 2), dtype=np.float32)
+    data[100, 0] = 0.85  # Highest sample, but not the highest interpolated peak.
+    data[3 * rate:3 * rate + 2, 1] = 0.7
+    full = audio_analysis._loudness(data, rate)
+    late = audio_analysis._loudness(data[2 * rate:], rate)
+    assert full["true_peak_db"] == late["true_peak_db"] > full["peak_db"]
+
+
+@pytest.mark.parametrize("offset", [-2, -1, 0, 1, 256])
+def test_true_peak_matches_continuous_resampling_at_boundaries(monkeypatch, offset):
+    np = pytest.importorskip("numpy")
+    signal = pytest.importorskip("scipy.signal")
+    monkeypatch.setattr(audio_analysis, "_TRUE_PEAK_FRAMES", 128)
+    data = np.zeros((385, 1), dtype=np.float32)
+    data[128 + offset:130 + offset] = 0.75
+    data[-1] = 0.9  # At offset 256 the peak spans the one-frame final chunk.
+    expected = np.max(np.abs(signal.resample_poly(data, 4, 1, axis=0)))
+    assert audio_analysis._true_peak(data, signal) == pytest.approx(expected)
+
+
+def test_true_peak_trims_artificial_edges(monkeypatch):
+    np = pytest.importorskip("numpy")
+    signal = pytest.importorskip("scipy.signal")
+    monkeypatch.setattr(audio_analysis, "_TRUE_PEAK_FRAMES", 128)
+    # Zero padding at any internal cut creates a spurious overshoot on this plateau.
+    data = np.hanning(512).clip(max=0.5)[:, None]
+    expected = np.max(np.abs(signal.resample_poly(data, 4, 1, axis=0)))
+    resample = signal.resample_poly
+    sizes = []
+
+    def measured(block, *args, **kwargs):
+        sizes.append(len(block))
+        return resample(block, *args, **kwargs)
+
+    monkeypatch.setattr(signal, "resample_poly", measured)
+    assert audio_analysis._true_peak(data, signal) == pytest.approx(expected)
+    assert len(sizes) == 4 and max(sizes) <= 128 + 2 * 16
+
+
 def test_audio_tool_measures_a_loop(tcp_bridge, song, tmp_path):
     pytest.importorskip("soundfile")
     pytest.importorskip("pyloudnorm")
