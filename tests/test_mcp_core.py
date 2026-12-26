@@ -499,8 +499,17 @@ def test_app_registers_core_tools(app_online: Any) -> None:
         assert len(descriptions[tool]) > 80, f"{tool} needs a real docstring"
     assert "system" in app_online.tool_modules
     assert "lom" in app_online.tool_modules
-    assert "live_status" in INSTRUCTIONS
     assert app_online.name == "DarkLive"
+
+
+def test_shared_instructions_stay_compact(app_online: Any) -> None:
+    # Clients may include this text with every tool definition.
+    assert app_online.instructions == INSTRUCTIONS
+    assert len(INSTRUCTIONS) <= 700
+    for cue in ("live_status", "live_set_snapshot", "user confirmation",
+                "live_commands", "live_command_call", "darklive://skill",
+                "darklive_workflow", "darklive://production"):
+        assert cue in INSTRUCTIONS
 
 
 def test_live_status_online(app_online: Any, fake: FakeBridge) -> None:

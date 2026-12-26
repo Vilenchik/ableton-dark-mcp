@@ -85,53 +85,15 @@ except ModuleNotFoundError:  # mcp 2.x renamed FastMCP -> MCPServer
 
 SERVER_NAME = "DarkLive"
 
+# Some clients repeat these instructions per tool. Keep details in the resources.
 INSTRUCTIONS = """\
-DarkLive controls a running Ableton Live 12 through its DarkLive Remote Script.
-
-How to work:
-1. Start with `live_status`. It says whether Live is reachable, which version/edition it is and
-   whether a token is needed. If it reports a connection problem, tell the user to start Live with
-   the DarkLive control surface enabled (Preferences -> Link, Tempo & MIDI -> Control Surface),
-   or use `live_discover` to find Live on the network and `live_connect` to point at it.
-2. Get the lay of the land with `live_set_snapshot` (whole set in one call) before changing
-   anything. Work from the `path` fields in those summaries: they are canonical LOM paths such as
-   `song.tracks[2]`, `song.tracks[2].devices[0].parameters[3]`,
-   `song.tracks[0].clip_slots[3].clip`, `song.return_tracks[0]`, `song.master_track`,
-   `song.scenes[1]`. Indices are 0-based and shift when tracks/clips are added or deleted, so
-   re-read a summary after structural changes instead of reusing stale indices.
-3. Prefer the curated tools (`live_transport_*`, `live_tracks_*`, `live_clip_*`, `live_device_*`,
-   `live_browser_*`, ...) — they are compact and validated. For audio files on disk and Splice
-   downloads use `live_sample_import` and `live_splice_*` (Splice search/download itself goes
-   through the official Splice MCP server).
-4. `live_lom_get`, `live_lom_set`, `live_lom_call`, `live_lom_describe`, `live_lom_children` and
-   `live_eval_python` are the escape hatch: anything in the Live Object Model is reachable through
-   them even without a curated tool. Use `live_lom_describe` to discover what an object offers,
-   `live_commands()` for the index of bridge commands this Live installation supports (then
-   `live_commands(namespace="clips")` for their parameters) and `live_command_call` to run one
-   that has no curated tool.
-
-Conventions:
-- Every mutating command is one undo step in Live, so the user can undo your work.
-- The same argument forms work in every tool: `track` = index, name (exact/prefix/fuzzy), return
-  letter "A", "master", "selected" or a path; `slot` = scene index or scene name; `clip` = path,
-  clip name or "selected"; `device` = index, name or path; `parameter` = index, name or path.
-- Times: a number is beats (quarter notes). Song positions, loop points and clip lengths also take
-  a string "17.1.1" = bars.beats.sixteenths (1-based positions, 0-based lengths such as "4.0.0" =
-  4 bars) in the song's time signature. Note times inside a clip are clip-relative beats.
-- Paged results carry `total`, `offset`, `count` and `next_offset` (only when more follow).
-- Results are compact JSON; pass `detail="full"` or paging arguments only when you need more.
-- Errors come back as `{"error": "<one line>", "type": "<kind>"}` — read the line, it says what to
-  do. `type: "connection"` means Live is not reachable; `type: "not_found"` usually means an index
-  moved; `type: "unsupported"` means this Live version/edition genuinely cannot do it.
-- Argument names differ between tools (check each tool's schema): a name a tool does not declare
-  is rejected before anything runs, and the error lists the accepted names.
-- Live's file export, freeze/flatten and menu commands are not in the Live API. Bounce or
-  resample a section in real time with `live_record_resample`; say what is impossible instead of
-  inventing a workaround.
-- For the full production workflow (beat, bass, chords, mix, arrangement, plug-ins, Splice) read
-  the `darklive://skill` resource or the `darklive_workflow` prompt; for how a track is
-  built (sections, build-ups, transitions, effects, mix targets) read `darklive://production`.
-  Check your work with `live_theory_analyze` (MIDI) and `live_audio_analyze` (audio).
+DarkLive controls Ableton Live 12. Start with live_status. Before edits, read live_set_snapshot.
+Use its paths or names. Refresh 0-based indices after structural changes.
+Preview destructive actions and get user confirmation before executing. Check each result.
+Prefer dedicated tools and follow their schemas. For other commands use live_commands then
+live_command_call. Use live_lom_describe for object details.
+Times are beats (notes relative to clip) or bars.beats.sixteenths (positions 1-based, lengths 0-based).
+Workflow: darklive://skill or prompt darklive_workflow. Arrangement and mix: darklive://production.
 """
 
 #: The Claude skill with the production workflow (the MCP server is installed editable from the
@@ -564,11 +526,7 @@ def create_app(bridge: BridgeClient | None = None, config: dict[str, Any] | None
     hidden = [name for name in available if name not in selected]
     instructions = INSTRUCTIONS
     if hidden:
-        instructions += (
-            "\nThis server runs with a reduced tool set (toolsets setting). Tool modules left out: "
-            + ", ".join(hidden) + ". Their bridge commands still work through "
-            "`live_command_call` — see `live_commands(namespace=...)`.\n"
-        )
+        instructions += "Using a reduced tool set. Omitted modules: " + ", ".join(hidden) + ".\n"
 
     try:  # mcp 2.x reports the version in serverInfo
         mcp = FastMCP(name=SERVER_NAME, instructions=instructions, version=__version__)
