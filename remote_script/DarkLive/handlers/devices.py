@@ -785,6 +785,32 @@ def _written_display(param, settle=0.0):
     return fmt
 
 
+_KEY_NOTES = {note.lower(): i for i, note in enumerate(NOTE_NAMES)}
+_KEY_NOTES.update({"db": 1, "eb": 3, "gb": 6, "ab": 8, "bb": 10})
+
+
+def _static_key_value(param, wanted):
+    """Verify one chromatic candidate on a current-value-only Key display."""
+    original = compat.safe_getattr(param, "value")
+    before = display_of(param)
+    if original is not None and before and norm_display(before) in _KEY_NOTES:
+        if norm_display(before) == wanted:
+            return float(original)
+        candidate = _KEY_NOTES[wanted] / 11.0
+        if candidate != original and compat.safe_getattr(param, "is_enabled", True):
+            try:
+                write_parameter(param, candidate)
+                shown, waited = _wait_for_text(param, before, _SETTLE_PROBE)
+            finally:
+                write_parameter(param, original)
+            if shown and norm_display(shown) == wanted:
+                if waited >= 0.0005:
+                    _remember_settle(param, min(_SETTLE_MAX, max(_SETTLE_MIN, waited * 4.0)))
+                return candidate
+    raise BridgeError("bad_args", "Cannot verify Key display %r; check the plug-in's "
+                      "note spelling or pass a verified normalized value" % wanted)
+
+
 def value_for_display(param, text, fmt=None):
     """Find the internal value whose ``str_for_value`` matches ``text``.
 
@@ -811,7 +837,19 @@ def value_for_display(param, text, fmt=None):
         display = fmt(x)
         if display is not None:
             samples.append((x, display))
-    if (_display_is_static(samples, quantized) and not getattr(fmt, "writes", False)
+    static = _display_is_static(samples, quantized)
+    wanted = norm_display(text)
+    if (not quantized and minimum == 0 and maximum == 1 and _name(param).strip().lower() == "key"
+            and wanted in _KEY_NOTES and not getattr(fmt, "writes", False)):
+        # Auto-Tune Pro VST3: i/11 can fall between every regular scan point.
+        # The pitch class is only a candidate, never proof of the displayed spelling.
+        if static:
+            return _static_key_value(param, wanted)
+        candidate = _KEY_NOTES[wanted] / 11.0
+        shown = fmt(candidate)
+        if shown and norm_display(shown) == wanted:
+            return candidate
+    if (static and not getattr(fmt, "writes", False)
             and compat.safe_getattr(param, "is_enabled", True)):
         original = compat.safe_getattr(param, "value")
         try:
@@ -832,7 +870,6 @@ def value_for_display(param, text, fmt=None):
     if not samples:
         raise BridgeError("unsupported", "%r cannot format its values (str_for_value failed); "
                           "pass a number instead" % _name(param, "parameter"))
-    wanted = norm_display(text)
     exact = [x for x, display in samples if norm_display(display) == wanted]
     target = parse_display(text)
     if target is not None and not quantized:

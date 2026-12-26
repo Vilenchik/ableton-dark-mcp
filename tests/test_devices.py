@@ -336,6 +336,40 @@ def test_display_string_errors_are_helpful(bridge, curved):
     assert error["type"] == "bad_args"
 
 
+@pytest.mark.parametrize("static", [False, True])
+@pytest.mark.parametrize("spelling", ["Eb", "D#"])
+def test_key_requires_exact_chromatic_display(bridge, operator, static, spelling):
+    base = Live._model.DeviceParameter
+    writes = []
+
+    class Key(base):
+        @base.value.setter
+        def value(self, new):
+            writes.append(new)
+            base.value.fset(self, new)
+
+        def str_for_value(self, value, /):
+            x = self._value if static else value
+            if abs(x - 3 / 11) < 1e-6:
+                return spelling
+            return "CDEFGAB"[round(x * 6)]
+
+    param = Key("Key", 0.0, 0.0, 1.0, canonical_parent=operator)
+    operator._parameters.append(param)
+    writes.clear()
+    call = run if spelling == "Eb" else fail
+    result = call(bridge, "devices.set_parameters", track=0, device=0, values={"Key": "Eb"})
+    expected = [3 / 11, 0.0] if static else []
+    if spelling == "Eb":
+        assert result["parameters"][0]["display"] == "Eb"
+        assert param.value == pytest.approx(3 / 11)
+        expected.append(3 / 11)
+    else:
+        assert result["type"] == "bad_args"
+        assert param.value == 0.0
+    assert writes == pytest.approx(expected)
+
+
 def _static_display_parameter(device, name="Mix", value=1.0):
     """Valhalla-like: str_for_value ignores its argument and formats the current value."""
     base = Live._model.DeviceParameter
