@@ -151,6 +151,13 @@ def _pad_parts(option):
     return parts[-2].lower(), parts[-1].lower(), len(parts)
 
 
+def _ambiguous_channel(hits, wanted, what):
+    choices = ", ".join("channel=%r" % _name(o) for o in hits)
+    return BridgeError("bad_args", "%s %r is ambiguous. Retry with a unique full channel "
+                       "name (rename identical pads in Live first): %s"
+                       % (what, wanted, choices))
+
+
 def match_pad_channel(options, wanted, what):
     """Shortcuts for a Drum Rack pad as a routing channel.
 
@@ -178,13 +185,16 @@ def match_pad_channel(options, wanted, what):
     top = [(o, parts) for o, parts in entries if parts[2] == 3]
     nested = [(o, parts) for o, parts in entries if parts[2] > 3]
     for group in (top, nested):
-        for test in (lambda pad: pad in pads, lambda pad: any(p in pad for p in pads)):
+        # A literal "Kick" pad must not hide another kick such as "BD 808".
+        tests = [lambda pad: any(p in pad for p in pads)]
+        if low.startswith("pad:"):
+            tests.insert(0, lambda pad: pad in pads)
+        for test in tests:
             hits = [o for o, (pad, _tap, _depth) in group if test(pad)]
             if len(hits) == 1:
                 return hits[0]
             if len(hits) > 1:
-                raise BridgeError("bad_args", "%s %r is ambiguous: %s"
-                                  % (what, wanted, ", ".join(repr(_name(h)) for h in hits)))
+                raise _ambiguous_channel(hits, wanted, what)
     pad_channels = [_name(o) for o, parts in top] or [_name(o) for o in options
                                                        if _pad_parts(o)]
     raise BridgeError("not_found", "no Drum Rack pad channel matching %r (pad channels: %s)"
@@ -197,13 +207,16 @@ def match_channel(options, wanted, what):
 
     A channel really named "Kick" wins over the shortcut; ``"pad:..."`` is always the shortcut.
     """
-    if isinstance(wanted, str) and not wanted.strip().lower().startswith("pad:"):
-        try:
-            return match_option(options, wanted, what)
-        except BridgeError:
-            if wanted.strip().lower() not in KICK_ALIASES:
-                raise
-    return match_pad_channel(options, wanted, what)
+    if isinstance(wanted, str):
+        low = wanted.strip().lower()
+        if low.startswith("pad:"):
+            return match_pad_channel(options, wanted, what)
+        exact = [o for o in options if _name(o).lower() == low]
+        if len(exact) > 1:
+            raise _ambiguous_channel(exact, wanted, what)
+        if not exact and low in KICK_ALIASES:
+            return match_pad_channel(options, wanted, what)
+    return match_option(options, wanted, what)
 
 
 def _assign(obj, prop, option, label):
@@ -536,11 +549,24 @@ def routing_route(ctx, source, destination, method="input", channel=None, monito
         raise BridgeError("not_found", "%r does not offer %r as %s routing (choices: %s)"
                           % (label, compat.safe_getattr(wanted, "name", ""), prop_prefix,
                              ", ".join(repr(_name(o)) for o in options)))
+    # Live exposes the pad list only after selecting the source, which can
+    # reset the channel. Restore both on a failed sidechain selection.
+    restore = method == "sidechain" and channel is not None
+    if restore:
+        old_type = compat.safe_getattr(target, "%s_routing_type" % prop_prefix)
+        old_channel = compat.safe_getattr(target, "%s_routing_channel" % prop_prefix)
     _assign(target, "%s_routing_type" % prop_prefix, option, str(label))
     if channel is not None:
-        choice = match_channel(_options(target, "available_%s_routing_channels" % prop_prefix),
-                               channel, "%s routing channel" % prop_prefix)
-        _assign(target, "%s_routing_channel" % prop_prefix, choice, str(label))
+        try:
+            choice = match_channel(_options(target, "available_%s_routing_channels" % prop_prefix),
+                                   channel, "%s routing channel" % prop_prefix)
+            _assign(target, "%s_routing_channel" % prop_prefix, choice, str(label))
+        except BridgeError:
+            if restore and old_type is not None:
+                _assign(target, "%s_routing_type" % prop_prefix, old_type, str(label))
+                if old_channel is not None:
+                    _assign(target, "%s_routing_channel" % prop_prefix, old_channel, str(label))
+            raise
     if monitoring is not None:
         set_monitoring(dst, monitoring)
     result = {"method": method,

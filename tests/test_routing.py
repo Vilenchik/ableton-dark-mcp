@@ -413,6 +413,43 @@ def test_pad_channel_ambiguous_across_racks():
     assert ambiguous.value.type == "bad_args"
 
 
+@pytest.mark.parametrize("alias", ["kick", "bd", "bass drum"])
+def test_kick_alias_lists_every_candidate_and_accepts_full_name(alias):
+    options = [_Option("Kit | Kick | Post FX"), _Option("Kit | BD 808 | Post FX")]
+    with pytest.raises(BridgeError) as ambiguous:
+        routing_module.match_channel(options, alias, "channel")
+    for option in options:
+        assert "channel=%r" % option.display_name in str(ambiguous.value)
+        assert routing_module.match_channel(options, option.display_name, "channel") is option
+    assert routing_module.match_channel(options, "pad:Kick", "channel") is options[0]
+
+
+def test_duplicate_pad_paths_never_pick_first():
+    name = "Kit | Kick | Post FX"
+    for wanted in ("kick", "pad:Kick", name):
+        with pytest.raises(BridgeError, match="rename identical pads"):
+            routing_module.match_channel([_Option(name), _Option(name)], wanted, "channel")
+
+
+def test_ambiguous_sidechain_restores_previous_route(bridge, song, ext, monkeypatch):
+    compressor = ext.add_compressor(song.tracks[1])
+    ok(bridge, "routing.route", source="Bass", destination="Vocals",
+       method="sidechain", channel="Post Mixer")
+    original = type(compressor).available_input_routing_channels
+
+    def channels(device):
+        if device.input_routing_type.display_name == "Drums":
+            return [_Option("Kit | Kick | Post FX"), _Option("Kit | BD | Post FX")]
+        return original.fget(device)
+
+    monkeypatch.setattr(type(compressor), "available_input_routing_channels", property(channels))
+    kind, message = err(bridge, "routing.route", source="Drums", destination="Vocals",
+                        method="sidechain", channel="kick")
+    assert kind == "bad_args" and "Kit | BD | Post FX" in message
+    assert compressor.input_routing_type.display_name == "Bass"
+    assert compressor.input_routing_channel.display_name == "Post Mixer"
+
+
 def test_sidechain_source_is_visible(bridge, song, ext):
     """Trial build 3: the side-chain source was only readable through lom.get."""
     ext.add_compressor(song.tracks[1])
