@@ -1341,7 +1341,7 @@ def test_integration_check_arrangement_scenario_against_the_stub_bridge(tcp_brid
     import Live
     from live_stub_ext import arrangement_live
 
-    uninstall = arrangement_live.install(Live, copy_envelopes="without_devices")
+    uninstall = arrangement_live.install(Live, copy_envelopes="live")
     try:
         tracks_before = len(song.tracks)
         code = integration_check.main(["--port", str(tcp_bridge.port), "--token", "",

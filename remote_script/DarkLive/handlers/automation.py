@@ -70,8 +70,8 @@ _BISECT = 48
 _ARRANGEMENT_HINT = (
     "Live cannot create a new envelope in an arrangement clip: an arrangement clip only has "
     "the envelopes Live copied along from its source (those can be read and edited here) - "
-    "and an arrangement copy may carry no envelopes at all (Live 12.4.5 dropped them on a "
-    "track with an instrument). Record track automation with automation.record "
+    "on tracks with devices Live 12.4.6 can put Session envelopes in track lanes instead. "
+    "Record track automation with automation.record "
     "(Arrangement Record + Automation Arm), or write the envelope into a session clip and "
     "copy it (live_arrangement_duplicate_clip reports envelopes.copied).")
 

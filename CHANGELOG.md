@@ -20,9 +20,13 @@ Remote Script share one version number.
   chain on a new return track.
 - `live_routing_summary` and `live_device_properties` show the side-chain source, tap and switch of a
   Compressor, also inside racks. Live's API does not tell it for other devices.
-- `live_arrangement_from_scenes` and `live_arrangement_copy_range`: `envelopes_lost` lists the clips
-  and parameters whose envelopes Live did not copy into the arrangement, instead of losing them
-  without a word.
+- `live_arrangement_duplicate_clip` and `live_arrangement_from_scenes`: Live 12.4.6 can
+  write Session envelopes to track lanes. Report `envelopes` instead of false
+  `envelopes_lost` warnings. Place automated loops once per pass and use a temporary
+  empty source slot for partial passes. Check `past_end` and `without_automation` for
+  exceptions. Plain loops still stretch as one clip.
+- Arrangement copies (`duplicate_clip`, `copy_range`, `move_clip`) report track-wide
+  `automation_not_copied` hints. The API cannot inspect lane data at a specific time.
 - `live_theory_analyze`: `key.ambiguous` gives the relative major/minor reading with its progression
   when the notes fit both (Db major / Bb minor); confidence is at most 0.5 then.
 - `live_audio_analyze`: `tempo.ambiguous` and `tempo.candidates` when another tempo fits nearly as well.

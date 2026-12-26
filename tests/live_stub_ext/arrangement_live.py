@@ -1,13 +1,16 @@
 """Stub extension: arrangement behaviour measured on Live 12.4.5 (g2 fixer, 2026-09-10).
 
-What the shared stub does not model yet, all verified on the running Live 12.4.5 with scratch
-objects:
+Additional behaviour modelled for Live 12.4.5 and 12.4.6:
 
-* ``Track.duplicate_clip_to_arrangement`` copies the clip's **envelopes** (session ->
-  arrangement and arrangement -> arrangement) — on a MIDI track without devices.  With an
-  instrument on the track Live 12.4.5 copied none (cross fixer, 2026-09-10, Session view
-  focused): ``install(Live, copy_envelopes=...)`` picks ``True`` (always, the default),
-  ``False`` (never) or ``"without_devices"`` (the measured rule).  On the arrangement copy
+* ``Track.duplicate_clip_to_arrangement`` and the clip's **envelopes** (measured on Live
+  12.4.6, 2026-12-22): on a track without devices they stay in the copy (session ->
+  arrangement and arrangement -> arrangement).  On a track with devices a session clip's
+  envelopes are written into the track's automation lanes for the length the copy is born
+  with, the copy has none, and the parameters' ``automation_state`` becomes 1; copying an
+  arrangement clip leaves the lanes alone.  ``install(Live, copy_envelopes=...)`` picks
+  ``True`` (always in the clip, the default), ``False`` (lost everywhere, no such Live is
+  known) or ``"live"`` (the measured rule).  ``uninstall.lanes`` maps a parameter's name to
+  the ``[start, end, source start]`` passes written.  On the arrangement copy
   ``automation_envelope(p)`` still returns None, but ``automation_envelopes`` lists the copied
   envelopes, and ``value_at_time`` / ``insert_step`` / ``create_event`` /
   ``delete_events_in_range`` / ``clear_envelope`` / ``clear_all_envelopes`` work on them;
@@ -34,11 +37,12 @@ LIMIT = 1576800.0
 def install(Live, copy_envelopes=True):
     """Patch the stub; returns a function that restores it.
 
-    ``copy_envelopes``: ``True`` (copies always carry the envelopes), ``False`` (never) or
-    ``"without_devices"`` (only when the destination track has no devices — Live 12.4.5).
+    ``copy_envelopes``: ``True`` (always in the clip), ``False`` (never) or ``"live"``
+    (in the clip on a track without devices, else in the track's lanes — Live 12.4.6).
     """
-    if copy_envelopes not in (True, False, "without_devices"):
-        raise ValueError("copy_envelopes must be True, False or 'without_devices'")
+    if copy_envelopes not in (True, False, "live"):
+        raise ValueError("copy_envelopes must be True, False or 'live'")
+    lanes = {}
     model = Live._model
     track_cls = model.Track
     clip_cls = model.Clip
@@ -59,15 +63,40 @@ def install(Live, copy_envelopes=True):
         clone = original_duplicate(self, clip, destination_time)
         if getattr(clip, "_is_arrangement", False) and clip._looping:
             clone._arrangement_length = clip.end_time - clip.start_time
+        elif clip._looping and clip._start_marker < clip._loop_start:
+            clone._arrangement_length = clip._loop_end - clip._start_marker   # intro + loop
         clone._envelopes = {}
-        if copy_envelopes is False or (copy_envelopes == "without_devices"
-                                       and list(getattr(self, "_devices", []) or [])):
+        if copy_envelopes is False:
             return clone
+        if copy_envelopes == "live" and list(getattr(self, "_devices", []) or []):
+            if not getattr(clip, "_is_arrangement", False):
+                begin = float(destination_time)
+                for envelope in clip._envelopes.values():
+                    param = envelope._parameter
+                    owner = clip._canonical_parent._track()
+                    if owner is not self:
+                        if param is not owner.mixer_device.volume:
+                            continue
+                        param = self.mixer_device.volume
+                    param._automation_state = 1
+                    lanes.setdefault(param.name, []).append(
+                        [begin, begin + clone._arrangement_length,
+                         clip._start_marker if clip._looping else clip._loop_start])
+            return clone
+        copy_clip_envelopes(clip, clone)
+        return clone
+
+    def copy_clip_envelopes(clip, clone):
         for key, envelope in list(getattr(clip, "_envelopes", {}).items()):
             copy = envelope_cls(envelope._parameter, clone)
             copy._points = [list(point) for point in envelope._points]
             clone._envelopes[key] = copy
-        return clone
+
+    original_slot_duplicate = model.ClipSlot.duplicate_clip_to
+
+    def duplicate_clip_to(self, target_slot):
+        original_slot_duplicate(self, target_slot)
+        copy_clip_envelopes(self.clip, target_slot.clip)
 
     def set_looping(self, value):
         original_looping.fset(self, value)
@@ -84,6 +113,7 @@ def install(Live, copy_envelopes=True):
                 brace_start = getattr(self, "_unlooped_brace", (self._start_marker,))[0]
                 self._end_marker = min(self._end_marker, brace_start + limit)
 
+    model.ClipSlot.duplicate_clip_to = duplicate_clip_to
     track_cls.duplicate_clip_to_arrangement = duplicate_clip_to_arrangement
     clip_cls.looping = property(original_looping.fget, set_looping)
     envelope_cls.events_in_range = _bounded(original_events)
@@ -91,8 +121,10 @@ def install(Live, copy_envelopes=True):
 
     def uninstall():
         track_cls.duplicate_clip_to_arrangement = original_duplicate
+        model.ClipSlot.duplicate_clip_to = original_slot_duplicate
         clip_cls.looping = original_looping
         envelope_cls.events_in_range = original_events
         envelope_cls.delete_events_in_range = original_delete
 
+    uninstall.lanes = lanes
     return uninstall

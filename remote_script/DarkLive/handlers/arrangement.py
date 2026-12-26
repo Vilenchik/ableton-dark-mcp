@@ -12,22 +12,36 @@
 * ``arrangement.delete_clip`` / ``arrangement.move_clip`` — a clip's
   ``start_time`` is read-only in the Live API, so *move* = duplicate at the
   new time + delete the original (one undo step).
+* ``arrangement.loop``, ``arrangement.position``,
+  ``arrangement.back_to_arranger``.
 
 Verified on Live 12.4.5 (2026-09-10, scratch clips): the copy made by
 ``duplicate_clip_to_arrangement`` keeps notes and loop settings — also when the
-source is an arrangement clip (what ``move_clip`` relies on).  Clip envelopes
-are NOT reliably copied: on a MIDI track without devices they travel with the
-copy, but with an instrument (Operator) on the track the copy had no envelopes
-at all, mixer ones included (Session view focused, checked right away and 2 s
-later).  ``duplicate_clip`` / ``move_clip`` therefore report
-``envelopes: {source, copied}`` and a note when envelopes were lost.  A looped
-arrangement clip's timeline length does not follow its
-loop; switching looping off, moving ``loop_end``/``end_marker`` and switching
+source is an arrangement clip (what ``move_clip`` relies on).  A looped
+arrangement clip's timeline length does not follow its loop; switching looping
+off, moving ``loop_end``/``end_marker`` and switching
 looping back on sets the timeline length while the loop repeats inside it
 (``resize_clip``).  Lengthening stops at the start of the next clip on the
 track (Live caps ``end_time`` there instead of cutting that clip).
-* ``arrangement.loop``, ``arrangement.position``,
-  ``arrangement.back_to_arranger``.
+
+Clip envelopes, verified on Live 12.4.6 (2026-12-22) by reading the parameters
+while the arrangement plays (stock device, plug-in in a rack, volume, sends,
+MIDI and audio):
+
+* A session clip on a track WITH devices: Live writes the envelopes into the
+  track's automation lanes.  The copy itself then has no envelopes
+  (``has_envelopes`` False), and the API cannot read the lanes — only
+  ``DeviceParameter.automation_state`` turns from 0 to 1.
+* The lane gets one pass: as long as the copy is when Live makes it.  A copy
+  stretched over more loop repeats has no automation after the first one, and a
+  copy cut shorter leaves the rest in the lane.  ``_place`` therefore lays such
+  clips out one loop at a time and makes a shorter pass from a temporary clip.
+* On a track WITHOUT devices the envelopes stay in the arrangement clip
+  (``has_envelopes`` True) and repeat with its loop.
+* Lane automation belongs to the track, not to the clip: Live does not copy it
+  with an arrangement clip (``copy_range``, ``move_clip``), and it stays where it
+  is when a clip is moved, deleted, cut or covered by a clip without envelopes.
+* On another track only the mixer envelopes (volume, pan, sends) arrive.
 
 Arrangement clips are addressed by ``track`` + ``index`` (0-based into the
 track's ``arrangement_clips``, which Live keeps in time order), by ``track`` +
@@ -39,16 +53,16 @@ bar 1 = beat 0, lengths are bars in the song's time signature).
 
 Not in the Live API — so not available here: consolidating clips
 (Cmd/Ctrl+J), exporting/rendering audio or MIDI, freezing/flattening,
-arrangement track automation, time selections and the "insert/delete time"
-commands.
+reading or drawing arrangement track automation, time selections and the
+"insert/delete time" commands.
 """
 
 from .. import compat
 from .. import serialize
 from ..registry import BridgeError, command
 from .clips import (as_bool, as_int, bar_beat, beats_per_bar, check_audio_file, check_detail,
-                    check_unit, clip_region, clip_row, live_call, owner_track, page,
-                    paged_result, resolve_clip, rnd, to_beats, write_region)
+                    check_unit, clip_region, clip_row, live_call, owner_slot, owner_track,
+                    page, paged_result, resolve_clip, rnd, to_beats, write_region)
 
 #: ``Track.create_midi_clip`` / ``create_audio_clip`` reject times outside this range.
 MAX_TIME = 1576800.0
@@ -430,43 +444,69 @@ def _clear_starting_in(track_obj, begin, end, keep=()):
     return removed
 
 
-def _place(ctx, destination, source, position, length=None, count=1, replace=True):
+def _copy_to(destination, source, position):
+    new_clip = live_call("duplicate_clip_to_arrangement",
+                         destination.duplicate_clip_to_arrangement, source, float(position))
+    return _find_new_clip(destination, new_clip, position)
+
+
+def _place(ctx, destination, source, position, length=None, count=1, replace=True, report=None):
     """Copy ``source`` to ``destination`` at ``position``.
 
     ``length``: fill that many beats — a looped copy is stretched (its loop
     repeats), anything else is repeated back to back with the last copy cut.
     ``count``: that many back-to-back copies (ignored with ``length``).
+    A session clip with envelopes is laid out by :func:`_place_automated`.
+    ``report``: an :class:`_Envelopes` that records what became of them.
     Returns ``(new clips, notes)``.
     """
     unit_length = float(compat.safe_getattr(source, "length", 0.0) or 0.0)
     if unit_length <= 0:
         raise BridgeError("invalid_state", "the source clip has no length")
+    parameters = envelope_parameters(source)
+    automated = bool(parameters) and owner_slot(source) is not None and _can_resize(source)
+    looped = bool(compat.safe_getattr(source, "looping", False)) and _can_resize(source)
+    if automated and looped and length is None:
+        # count restarts the entire clip, including any intro before the loop.
+        start, end = clip_region(source)
+        unit_length = end - min(start, float(compat.safe_getattr(source, "start_marker", start)))
     total = float(length) if length is not None else unit_length * count
+    if total <= 1e-6:
+        raise BridgeError("bad_args", "the requested range is too short")
     _check_time(position + total, "the end of the copy")
     notes = []
     if replace:
         removed = _clear_starting_in(destination, position, position + total)
         if removed:
             notes.append("replaced %d clip(s) that started in the filled range" % removed)
-    placed = []
-    looped = bool(compat.safe_getattr(source, "looping", False)) and _can_resize(source)
-    if length is not None and looped:
-        new_clip = live_call("duplicate_clip_to_arrangement",
-                             destination.duplicate_clip_to_arrangement, source,
-                             float(position))
-        new_clip = _find_new_clip(destination, new_clip, position)
+    if automated:
+        placed, extra, gaps = _place_automated(destination, source, position, total,
+                                               fill=length is not None and looped)
+        notes.extend(extra)
+    else:
+        placed, extra = _place_plain(destination, source, position, total,
+                                     stretch=length is not None and looped)
+        notes.extend(extra)
+        gaps = {}
+    if report is not None:
+        report.add(destination, source, placed[0] if placed else None, position,
+                   parameters, gaps)
+    return placed, notes
+
+
+def _place_plain(destination, source, position, total, stretch):
+    if stretch:
+        new_clip = _copy_to(destination, source, position)
         kept = resize_clip_to(new_clip, total)
         if kept < total - 1e-6:
-            notes.append("Live stopped the clip at beat %s (the next clip on the track)"
-                         % rnd(position + kept))
-        return [new_clip], notes
+            return [new_clip], [STOPPED % rnd(position + kept)]
+        return [new_clip], []
+    placed, notes = [], []
     cursor, remaining = float(position), total
     while remaining > 1e-6:
-        new_clip = live_call("duplicate_clip_to_arrangement",
-                             destination.duplicate_clip_to_arrangement, source, float(cursor))
-        new_clip = _find_new_clip(destination, new_clip, cursor)
+        new_clip = _copy_to(destination, source, cursor)
         placed.append(new_clip)
-        span = _timeline_length(new_clip) or unit_length
+        span = _timeline_length(new_clip) or float(source.length)
         if remaining < span - 1e-6:
             if _can_resize(new_clip):
                 resize_clip_to(new_clip, remaining)
@@ -476,68 +516,266 @@ def _place(ctx, destination, source, position, length=None, count=1, replace=Tru
             break
         cursor += span
         remaining -= span
-        if len(placed) >= 512:
-            raise BridgeError("bad_args", "more than 512 copies — use a longer clip or a "
-                              "shorter range")
+        if remaining > 1e-6 and len(placed) >= _MAX_COPIES:
+            raise BridgeError("bad_args", "more than %d copies — use a longer clip or a "
+                              "shorter range" % _MAX_COPIES)
     return placed, notes
 
 
-#: The note when Live dropped the clip envelopes of an arrangement copy.
-ENVELOPES_LOST = ("Live did not copy the clip envelopes into the arrangement - redraw them "
-                  "or record the automation (automation.record)")
+#: Most clips one placement may create.
+_MAX_COPIES = 512
+STOPPED = "Live stopped the clip at beat %s (the next clip on the track)"
 
 
-def envelope_report(source, copy):
-    """``({"source": bool, "copied": bool}, note-or-None)`` for a clip copy.
+def _place_automated(destination, source, position, total, fill):
+    """Lay out a session clip that has envelopes so every repeat keeps its automation.
 
-    ``(None, None)`` when this Live has no ``Clip.has_envelopes``.  Live 12.4.5
-    copies clip envelopes on a track without devices but dropped them all with
-    an instrument on the track, so every copy is checked.
+    Live writes the envelopes into the track lanes once per copy, for exactly
+    the length the copy is born with (see the module docstring), so:
+
+    * ``fill`` (a looped clip over a length): one copy per loop repeat instead of
+      one stretched copy.  When Live kept the envelopes in the clip (track
+      without devices) they follow the loop, and the copy is stretched as usual.
+    * a repeat that must be shorter comes from a temporary, shortened session
+      clip (:func:`_copy_part`): cutting a full copy would leave the rest of its
+      automation behind the clip.
+    * a clip that starts before its loop plays the intro once; the repeats start
+      at the loop start.
+
+    Returns ``(clips, notes, gaps)``; ``gaps`` holds ``without_automation`` /
+    ``past_end`` as lists of ``[start, end]`` when the above was impossible.
     """
     get = compat.safe_getattr
-    if copy is None or not compat.has(source, "has_envelopes"):
-        return None, None
-    had = bool(get(source, "has_envelopes", False))
-    copied = bool(get(copy, "has_envelopes", False))
-    return {"source": had, "copied": copied}, (ENVELOPES_LOST if had and not copied else None)
+    notes, gaps = [], {}
+    looping = bool(get(source, "looping", False))
+    region_start, region_end = clip_region(source)
+    marker = float(get(source, "start_marker", region_start) or 0.0) if looping else region_start
+    intro = looping and marker < region_start - 1e-6
+    first_span = region_end - marker if intro else region_end - region_start
+    end = position + total
+    # Never paste a full pass across the next clip, even if we plan to trim it.
+    starts = (_clip_span(c)[0] for c in _clips_of(destination))
+    boundary = min((t for t in starts if t > position + 1e-6), default=float("inf"))
+    if boundary < end - 1e-6:
+        end = boundary
+        notes.append(STOPPED % rnd(end))
+    repeat = region_end - region_start if fill else first_span
+    if end - position > first_span + (_MAX_COPIES - 1) * repeat + 1e-6:
+        if not fill:
+            raise BridgeError("bad_args", "more than %d copies — use a longer clip or a "
+                              "shorter range" % _MAX_COPIES)
+        new_clip = _copy_to(destination, source, position)
+        resize_clip_to(new_clip, end - position)
+        if not _clip_envelopes(new_clip):
+            gaps["without_automation"] = [[rnd(position + first_span), rnd(end)]]
+        return [new_clip], notes, gaps
+    placed, cursor = [], float(position)
+    while cursor < end - 1e-6:
+        first = not placed
+        whole = first or not (fill and intro)      # the source itself, from its start marker
+        span = first_span if whole else repeat
+        take = min(span, end - cursor)
+        if whole and take > span - 1e-6:
+            new_clip = _copy_to(destination, source, cursor)
+            if (first and fill and end - cursor > span + 1e-6
+                    and len(envelope_parameters(new_clip)) == len(envelope_parameters(source))):
+                resize_clip_to(new_clip, end - position)
+                return [new_clip], notes, gaps
+        else:
+            start = marker if whole else region_start
+            new_clip = None
+            if start + take <= region_end + 1e-6:
+                new_clip = _copy_part(destination, source, cursor, start, take)
+            crosses_clip = cursor + span > boundary + 1e-6
+            if new_clip is None and (not whole or crosses_clip):
+                if not placed or not looping:
+                    raise BridgeError("invalid_state", "need an empty Session slot for a "
+                                      "partial pass before the next clip")
+                resize_clip_to(placed[-1], end - _clip_span(placed[-1])[0])
+                gaps["without_automation"] = [[rnd(cursor), rnd(end)]]
+                break
+            if new_clip is None:
+                new_clip = _copy_to(destination, source, cursor)
+                resize_clip_to(new_clip, take)
+                if not _clip_envelopes(new_clip):
+                    gaps["past_end"] = [[rnd(cursor + take), rnd(cursor + span)]]
+        placed.append(new_clip)
+        cursor += take
+    return placed, notes, gaps
 
 
-class _LostEnvelopes(object):
-    """Collects the clip envelopes Live dropped while several clips were copied."""
+def _copy_part(destination, source, position, start, length):
+    """Copy ``length`` beats of a session clip from clip time ``start``.
+
+    The clip is duplicated into an empty slot of its track, shortened there,
+    copied to the timeline and deleted again; the copy gets the original loop
+    back.  Returns the arrangement clip, or None when there is no empty slot.
+    """
+    get = compat.safe_getattr
+    slot, track_obj = owner_slot(source), owner_track(source)
+    free = next((s for s in get(track_obj, "clip_slots", ()) or ()
+                 if not get(s, "has_clip", True) and get(s, "clip") is None
+                 and not get(s, "is_group_slot", False) and not get(s, "is_triggered", False)
+                 and not get(s, "is_recording", False)), None)
+    if free is None or not compat.has(slot, "duplicate_clip_to"):
+        return None
+    loop = clip_region(source)
+    live_call("duplicate_clip_to", slot.duplicate_clip_to, free)
+    part = get(free, "clip")
+    if part is None:
+        return None
+    try:
+        if len(envelope_parameters(part)) != len(envelope_parameters(source)):
+            return None
+        looping = bool(get(part, "looping", False))
+        if looping:
+            live_call("clip.loop_start", setattr, part, "loop_start", float(start))
+            live_call("clip.loop_end", setattr, part, "loop_end", float(start + length))
+            live_call("clip.start_marker", setattr, part, "start_marker", float(start))
+        else:
+            write_region(part, None, start + length)
+        new_clip = _copy_to(destination, part, position)
+    finally:
+        if get(free, "clip") == part:
+            live_call("delete_clip", free.delete_clip)
+    if looping:
+        # The timeline length does not follow the loop, so this only affects a later resize.
+        live_call("clip.loop_end", setattr, new_clip, "loop_end", loop[1])
+        live_call("clip.loop_start", setattr, new_clip, "loop_start", loop[0])
+    return new_clip
+
+
+def _clip_envelopes(clip):
+    if clip is None or compat.safe_getattr(clip, "has_envelopes", True) is False:
+        return []
+    return list(compat.safe_getattr(clip, "automation_envelopes", ()) or ())
+
+
+def envelope_parameters(clip):
+    """The parameters a clip has envelopes for."""
+    found = [compat.safe_getattr(e, "parameter") for e in _clip_envelopes(clip)]
+    return [p for p in found if p is not None]
+
+
+def _automated(param):
+    from . import automation
+    return param is not None and automation._state(param) in ("playing", "overridden")
+
+
+class _Envelopes(object):
+    """What became of the automation of the clips that were copied.
+
+    ``rows`` is the ``envelopes`` part of a result: per source clip the
+    parameters, where they went and what is missing. For Session sources
+    automation_state is a track-wide hint, never proof of a particular pass.
+    """
 
     def __init__(self, ctx):
         self.ctx = ctx
-        self.parameters = {}
         self.rows = []
+        self.lanes = []
+        self._seen = []
 
-    def check(self, track_obj, source, copy, at):
-        _state, lost = envelope_report(source, copy)
-        if not lost:
-            return
-        path = self.ctx.path_of(source)
-        for row in self.rows:
-            if row["path"] == path:
-                row["at"].append(rnd(at))
-                return
+    @staticmethod
+    def _counterpart(param, source_track, destination):
+        """The same parameter on the destination track (mixer only), else None."""
+        if source_track is None or source_track == destination:
+            return param
         from . import automation  # local: automation imports the clip handlers
-        name = compat.safe_getattr(track_obj, "name")
-        if id(track_obj) not in self.parameters:
-            self.parameters[id(track_obj)] = automation.track_parameters(self.ctx, track_obj)
-        rows = automation._envelope_rows(self.ctx, source, self.parameters[id(track_obj)])
-        self.rows.append({"track": name, "clip": compat.safe_getattr(source, "name"),
-                          "path": path, "at": [rnd(at)],
-                          "parameters": [{"name": r["name"], "device": r["device"]}
-                                         for r in rows]})
+        get = compat.safe_getattr
+        here, there = get(source_track, "mixer_device"), get(destination, "mixer_device")
+        for attr in automation._MIXER_PARAMS:
+            if automation._same(get(here, attr), param):
+                return get(there, attr)
+        for index, send in enumerate(get(here, "sends", ()) or ()):
+            sends = get(there, "sends", ()) or ()
+            if automation._same(send, param):
+                return sends[index] if index < len(sends) else None
+        return None
 
-    def report(self, result):
-        """Add ``envelopes_lost`` to ``result``; returns the note (or None)."""
-        if not self.rows:
+    def _name(self, param):
+        from . import automation
+        _param, device, _path = automation._entry_for(self.ctx, None, param, [])
+        return {"name": compat.safe_getattr(param, "name"), "device": device}
+
+    def add(self, destination, source, copy, at, parameters, gaps=None):
+        """Record one placement of ``source`` (``parameters``: its envelopes)."""
+        if not parameters:
             return None
-        result["envelopes_lost"] = self.rows
-        return ("Live did not copy the clip envelopes of %d clip(s) (envelopes_lost: clip, "
-                "parameters, start times in beats) - these parameters stay constant in the "
-                "arrangement; read each envelope with automation.get and record it with "
-                "automation.record" % len(self.rows))
+        from . import automation
+        kept = envelope_parameters(copy)
+        source_track = owner_track(source)
+        session = owner_slot(source) is not None
+        lost = []
+        for param in parameters:
+            target = self._counterpart(param, source_track, destination)
+            if not ((session and _automated(target)) or
+                    any(automation._same(k, target) for k in kept)):
+                lost.append(self._name(param))
+        path = self.ctx.path_of(source)
+        row = next((r for r in self.rows if r["path"] == path), None)
+        if row is None:
+            row = {"track": compat.safe_getattr(destination, "name"),
+                   "clip": compat.safe_getattr(source, "name"), "path": path, "at": [],
+                   "parameters": [self._name(p) for p in parameters],
+                   "in": "clip" if kept else "track automation"}
+            if lost:
+                row["lost"] = lost
+                if len(lost) == len(parameters):
+                    del row["in"]
+            self.rows.append(row)
+        row["at"].append(rnd(at))
+        for key, spans in (gaps or {}).items():
+            row.setdefault(key, []).extend(spans)
+        return row
+
+    def lane_check(self, track_obj, source):
+        """Note the automated parameters of ``track_obj`` an arrangement copy leaves behind."""
+        if any(track_obj == seen for seen in self._seen):
+            return
+        self._seen.append(track_obj)
+        from . import automation
+        own = envelope_parameters(source)
+        names = [{"name": compat.safe_getattr(param, "name"), "device": device}
+                 for param, device, _path in automation.track_parameters(self.ctx, track_obj)
+                 if _automated(param) and not any(automation._same(param, o) for o in own)]
+        if names:
+            self.lanes.append({"track": compat.safe_getattr(track_obj, "name"),
+                               "parameters": names})
+
+    def notes(self):
+        notes = []
+        if any("lost" in r for r in self.rows):
+            notes.append("some envelopes did not arrive in the arrangement (envelopes: lost) - "
+                         "record them with automation.record")
+        if any("without_automation" in r for r in self.rows):
+            notes.append("some loop repeats have no automation (envelopes: "
+                         "without_automation, beats)")
+        if any("past_end" in r for r in self.rows):
+            notes.append("the automation of a cut copy goes on after the clip (envelopes: "
+                         "past_end, beats) - an empty clip slot on the track avoids that")
+        if self.lanes:
+            notes.append("Live does not copy the track's automation lanes with an arrangement "
+                         "clip (automation_not_copied) - place the session clip there again "
+                         "or use automation.record")
+        return notes
+
+    def report(self, result, single=False):
+        """Add ``envelopes`` / ``automation_not_copied`` to ``result``; returns the notes."""
+        if single:
+            row = self.rows[0] if self.rows else None
+            lost = len(row.get("lost", ())) if row else 0
+            state = {"source": bool(row),
+                     "copied": bool(row) and lost < len(row["parameters"])}
+            for key in ("in", "parameters", "lost", "without_automation", "past_end"):
+                if row and key in row:
+                    state[key] = row[key]
+            result["envelopes"] = state
+        elif self.rows:
+            result["envelopes"] = self.rows
+        if self.lanes:
+            result["automation_not_copied"] = self.lanes
+        return self.notes()
 
 
 def _source_and_destination(ctx, track, slot, clip, target_track):
@@ -563,7 +801,8 @@ def arrangement_duplicate_clip(ctx, time, track=None, slot=None, clip=None, targ
         target_track: destination track (default: the source clip's track).
         length: fill this many beats (bars with unit="bars", or "8.0.0"):
             a looping clip becomes ONE arrangement clip whose loop repeats over
-            the whole length; a non-looping clip is repeated back to back and
+            the whole length (one clip per repeat when it has envelopes); a
+            non-looping clip is repeated back to back and
             the last copy is cut at the end.
         count: place this many back-to-back copies instead (1..512).
         replace: with length/count — first delete clips on the destination
@@ -573,33 +812,38 @@ def arrangement_duplicate_clip(ctx, time, track=None, slot=None, clip=None, targ
     Returns:
         One copy (no length/count): the new arrangement clip summary.
         With length/count: {"clips": [summaries], "count", "range": [start,
-        end], "start_bar", "note"?}.
+        end], "start_bar", "note"?}.  Both with ``envelopes`` {"source",
+        "copied", "in"?: "track automation" | "clip", "parameters"?, "lost"?,
+        "without_automation"?: [[start, end]], "past_end"?: [[start, end]]}.
 
     Gotchas:
         MIDI clips need a MIDI target track and audio clips an audio track.
-        Notes and loop settings travel with the copy.  Clip envelopes are not
-        reliably copied (12.4.5: copied on a track without devices, lost with
-        an instrument on the track) — check ``envelopes`` ``{source, copied}``
-        in the result; when they were lost, redraw them on the copy's track
-        (``automation.record``) instead.  A clip cannot be stretched over a
-        clip that starts later on the same track — ``note`` says where Live
-        stopped it.
+        Notes and loop settings travel with the copy.  The envelopes of a
+        session clip become automation of the track (on a track without devices
+        they stay in the clip): ``envelopes`` ``{source, copied, in,
+        parameters}``.  With ``length`` such a clip is placed once per loop
+        repeat, so each repeat has its automation.  To another track only
+        mixer envelopes arrive (``lost`` names the rest).  An ARRANGEMENT clip
+        as source does not bring the track's automation
+        (``automation_not_copied``).  A clip cannot be stretched over a clip
+        that starts later on the same track — ``note`` says where it stopped.
     """
     check_unit(unit)
     source, destination = _source_and_destination(ctx, track, slot, clip, target_track)
     position = _check_time(to_beats(ctx, time, unit, "time", position=True, allow_none=False),
                            "time")
+    report = _Envelopes(ctx)
+    from_arrangement = bool(compat.safe_getattr(source, "is_arrangement_clip", False))
+    if from_arrangement and owner_track(source) is not None:
+        report.lane_check(owner_track(source), source)
     if length is None and count is None:
-        new_clip = live_call("duplicate_clip_to_arrangement",
-                             destination.duplicate_clip_to_arrangement, source,
-                             float(position))
-        new_clip = _find_new_clip(destination, new_clip, position)
+        parameters = envelope_parameters(source)
+        new_clip = _copy_to(destination, source, position)
+        report.add(destination, source, new_clip, position, parameters)
         row = _row(ctx, new_clip, "summary", _index_in(destination, new_clip))
-        envelopes, lost = envelope_report(source, new_clip)
-        if envelopes is not None:
-            row["envelopes"] = envelopes
-        if lost:
-            row["note"] = lost
+        notes = report.report(row, single=True)
+        if notes:
+            row["note"] = "; ".join(notes)
         return row
     if length is not None and count is not None:
         raise BridgeError("bad_args", "pass length or count, not both")
@@ -610,16 +854,12 @@ def arrangement_duplicate_clip(ctx, time, track=None, slot=None, clip=None, targ
             raise BridgeError("bad_args", "length must be > 0")
     copies = as_int(count, "count", 1, 512) if count is not None else 1
     placed, notes = _place(ctx, destination, source, position, beats, copies,
-                           as_bool(replace, "replace"))
+                           as_bool(replace, "replace"), report)
     end = max(_clip_span(c)[1] for c in placed)
     result = {"clips": [_row(ctx, c, "minimal", _index_in(destination, c)) for c in placed],
               "count": len(placed), "range": [rnd(position), rnd(end)],
               "start_bar": bar_beat(ctx, position)}
-    envelopes, lost = envelope_report(source, placed[0] if placed else None)
-    if envelopes is not None:
-        result["envelopes"] = envelopes
-    if lost:
-        notes.append(lost)
+    notes.extend(report.report(result, single=True))
     if notes:
         result["note"] = "; ".join(notes)
     return result
@@ -647,7 +887,9 @@ def arrangement_resize_clip(ctx, track=None, index=None, at=None, clip=None, len
         clip moves its end marker (MIDI: empty space or cut notes; audio: up to
         the end of the file). Live stops a lengthened clip at the start of the
         next clip on the track (``capped``) — delete or move that one first.
-        Unwarped audio clips cannot be resized in beats.
+        Unwarped audio clips cannot be resized in beats. The automation in the
+        track's lanes does not follow: added loop repeats have none, and after a
+        cut it goes on behind the clip.
     """
     check_unit(unit)
     obj = _arrangement_clip(ctx, track, index, at, clip, unit)
@@ -742,12 +984,16 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
     Returns:
         {"sections": [{"scene", "name", "start", "end", "start_bar", "length",
          "clips": n, "tracks": [names]}], "start", "end", "end_bar",
-         "placed": n, "envelopes_lost"?: [{"track", "clip", "path", "at": [beats],
-         "parameters": [{"name", "device"}]}], "note"?}
+         "placed": n, "envelopes"?: [{"track", "clip", "path", "at": [beats],
+         "parameters": [{"name", "device"}], "in": "track automation" | "clip",
+         "lost"?, "without_automation"?, "past_end"?}], "note"?}
 
     Gotchas:
-        Live drops clip envelopes on tracks with devices: ``envelopes_lost``
-        lists every clip and parameter concerned, and where the copies start.
+        Clip envelopes become automation of the track (``envelopes`` lists the
+        clips and parameters).  A looped clip with envelopes is placed once per
+        loop repeat, so ``placed`` can exceed the number of clips.  Automation
+        stays in its lane when clips are deleted or replaced: building over an
+        older version with clips that have no envelopes keeps the old curves.
         Tracks without a clip in a scene stay empty in that section. Scene
         tempo/signature changes are not written to the arrangement. Empty
         scenes need an explicit length (else bad_args).
@@ -766,7 +1012,7 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
     replace = as_bool(replace, "replace")
     first = cursor
     rows, notes, placed_total = [], [], 0
-    lost = _LostEnvelopes(ctx)
+    report = _Envelopes(ctx)
     for scene_index, scene, beats in items:
         sources = []
         for track_obj in chosen:
@@ -786,9 +1032,8 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
         _check_time(cursor + beats, "the end of the arrangement")
         names = []
         for track_obj, source in sources:
-            placed, extra = _place(ctx, track_obj, source, cursor, beats, 1, replace)
+            placed, extra = _place(ctx, track_obj, source, cursor, beats, 1, replace, report)
             placed_total += len(placed)
-            lost.check(track_obj, source, placed[0] if placed else None, cursor)
             names.append(compat.safe_getattr(track_obj, "name"))
             notes.extend("%s: %s" % (compat.safe_getattr(track_obj, "name"), n) for n in extra
                          if not n.startswith("replaced"))
@@ -799,9 +1044,7 @@ def arrangement_from_scenes(ctx, sections, start=None, unit="beats", tracks=None
         cursor += beats
     result = {"sections": rows, "start": rnd(first), "end": rnd(cursor),
               "end_bar": bar_beat(ctx, cursor), "placed": placed_total}
-    warning = lost.report(result)
-    if warning:
-        notes.insert(0, warning)
+    notes = report.report(result) + notes
     if notes:
         result["note"] = "; ".join(notes[:10])
     return result
@@ -827,13 +1070,18 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
     Returns:
         {"copied": n, "range": [start, end], "destination": [start, end],
          "tracks": [{"name", "clips": n}], "skipped"?: [{"track", "name",
-         "start_time", "reason"}], "envelopes_lost"?: (see
+         "start_time", "reason"}], "automation_not_copied"?: [{"track",
+         "parameters": [{"name", "device"}]}], "envelopes"?: (see
          arrangement.from_scenes), "note"?}
 
     Gotchas:
         Clips that start BEFORE the range are not copied (listed in
         ``skipped``) — split sections at clip borders. The destination must not
-        overlap the source range.
+        overlap the source range. Live does not copy the automation lanes of a
+        track with its clips: ``automation_not_copied`` names the automated
+        parameters of the tracks concerned. To repeat a section with its
+        automation place the session clips again (arrangement.from_scenes with
+        start=).
     """
     check_unit(unit)
     begin = to_beats(ctx, start, unit, "start", position=True, allow_none=False)
@@ -866,17 +1114,16 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
                 continue
             plan.append((track_obj, candidate, clip_start, clip_end))
     copied, per_track = 0, {}
-    lost = _LostEnvelopes(ctx)
+    report = _Envelopes(ctx)
     if as_bool(replace, "replace"):
         for track_obj in chosen:
             _clear_starting_in(track_obj, target, target + span)
     for track_obj, candidate, clip_start, clip_end in plan:
         position = target + (clip_start - begin)
-        new_clip = live_call("duplicate_clip_to_arrangement",
-                             track_obj.duplicate_clip_to_arrangement, candidate,
-                             float(position))
-        new_clip = _find_new_clip(track_obj, new_clip, position)
-        lost.check(track_obj, candidate, new_clip, position)
+        report.lane_check(track_obj, candidate)
+        parameters = envelope_parameters(candidate)
+        new_clip = _copy_to(track_obj, candidate, position)
+        report.add(track_obj, candidate, new_clip, position, parameters)
         if clip_end > finish + 1e-9:
             if _can_resize(new_clip):
                 resize_clip_to(new_clip, finish - clip_start)
@@ -891,9 +1138,9 @@ def arrangement_copy_range(ctx, start, end, destination, unit="beats", tracks=No
     result = {"copied": copied, "range": [rnd(begin), rnd(finish)],
               "destination": [rnd(target), rnd(target + span)],
               "tracks": [{"name": n, "clips": c} for n, c in per_track.items()]}
-    warning = lost.report(result)
-    if warning:
-        result["note"] = warning
+    notes = report.report(result)
+    if notes:
+        result["note"] = "; ".join(notes)
     if skipped:
         result["skipped"] = skipped
     return result
@@ -934,8 +1181,8 @@ def arrangement_move_clip(ctx, start, track=None, index=None, at=None, clip=None
     new position (``duplicate_clip_to_arrangement`` with the arrangement clip
     as source) and deletes the original — one undo step. Notes, loop
     settings, timeline length and name travel with it (verified on Live
-    12.4.5); clip envelopes only when Live copies them (see
-    arrangement.duplicate_clip) — ``envelopes`` / ``note`` say so.
+    12.4.5); the automation in the track's lanes does not move
+    (``automation_not_copied`` names the automated parameters of the track).
 
     Args:
         start: new start — beats, or a 1-based bar number with unit="bars".
@@ -943,13 +1190,16 @@ def arrangement_move_clip(ctx, start, track=None, index=None, at=None, clip=None
         target_track: move to another track of the same type.
 
     Returns:
-        {"moved_from": beats, "clip": {new clip summary}, "envelopes"?:
-         {source, copied}, "note"?: "<envelopes were lost>"}
+        {"moved_from": beats, "clip": {new clip summary}, "envelopes":
+         {source, copied, ...} (envelopes kept in the clip itself, see
+         arrangement.duplicate_clip), "automation_not_copied"?: [{"track",
+         "parameters"}], "note"?}
 
     Gotchas:
         The clip gets a new path/index. Moving onto other clips cuts them as in
-        Live's UI.  When ``envelopes.copied`` is false but ``source`` was true,
-        the original's envelopes are gone with it (undo brings them back).
+        Live's UI.  Track automation stays at the old position and keeps playing
+        there; the clip plays without it at the new one. Placing the session
+        clip again writes its envelopes at the new position.
     """
     check_unit(unit)
     obj = _arrangement_clip(ctx, track, index, at, clip, unit)
@@ -961,20 +1211,20 @@ def arrangement_move_clip(ctx, start, track=None, index=None, at=None, clip=None
     position = _check_time(to_beats(ctx, start, unit, "start", position=True,
                                     allow_none=False), "start")
     old_start = _clip_span(obj)[0]
-    new_clip = live_call("duplicate_clip_to_arrangement",
-                         destination.duplicate_clip_to_arrangement, obj, float(position))
-    new_clip = _find_new_clip(destination, new_clip, position)
-    envelopes, lost = envelope_report(obj, new_clip)
+    report = _Envelopes(ctx)
+    report.lane_check(source_track, obj)
+    parameters = envelope_parameters(obj)
+    new_clip = _copy_to(destination, obj, position)
+    report.add(destination, obj, new_clip, position, parameters)
     # Placing the copy over the original may already have trimmed or removed
     # it; delete whatever is left of it (deleted LOM objects compare == None).
     if obj != None and _index_in(source_track, obj) is not None and obj != new_clip:  # noqa: E711
         live_call("delete_clip", source_track.delete_clip, obj)
     result = {"moved_from": rnd(old_start),
               "clip": _row(ctx, new_clip, "summary", _index_in(destination, new_clip))}
-    if envelopes is not None:
-        result["envelopes"] = envelopes
-    if lost:
-        result["note"] = lost
+    notes = report.report(result, single=True)
+    if notes:
+        result["note"] = "; ".join(notes)
     return result
 
 

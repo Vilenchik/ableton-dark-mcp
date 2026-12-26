@@ -6,10 +6,9 @@ How automation works through Live's API:
   device parameters (also inside racks) and the mixer's volume, pan, sends and track activator.
   Times are clip-local beats (loop with the clip); values are the parameter's internal numbers.
 * **Arrangement clips** return None from automation_envelope and only have the envelopes Live
-  copied along with them: live_arrangement_duplicate_clip copies them on a track without
-  devices, but Live 12.4.5 dropped them all on a track with an instrument (Session view
-  focused) — its result reports `envelopes: {source, copied}`. Copied envelopes can be read and
-  edited like session envelopes; Live cannot create a new envelope in an arrangement clip.
+  copied into the clip itself. On tracks with devices Live 12.4.6 can transfer Session
+  envelopes to track lanes instead. See live_arrangement_duplicate_clip (envelopes.in).
+  Only envelopes retained in the clip can be read and edited here.
 * **Arrangement track automation** (automation lanes) cannot be drawn through the API.
   live_automation_record records it the way a person does: Arrangement Record + Automation Arm
   while the song plays through the range and the parameter is moved on every tick (works for

@@ -575,74 +575,185 @@ def test_new_arrangement_tools(mcp):
 
 
 # --------------------------------------------------------------------------
-# cross fixer: clip envelopes are not reliably copied (Live 12.4.5)
-# --------------------------------------------------------------------------
+# Session envelopes and Arrangement lanes (Live 12.4.6)
 
-@pytest.mark.parametrize("copy_envelopes", [True, False, "without_devices"])
-def test_duplicate_reports_whether_envelopes_were_copied(bridge, song, copy_envelopes):
-    """Live 12.4.5 copied the envelopes on a track without devices and dropped them all with
-    Operator on the track: duplicate_clip / move_clip report {source, copied} and a note."""
+
+@pytest.fixture
+def lanes(bridge):
     import Live
     from live_stub_ext import arrangement_live
-    uninstall = arrangement_live.install(Live, copy_envelopes=copy_envelopes)
+    uninstall = arrangement_live.install(Live, copy_envelopes="live")
     try:
-        run(bridge, "automation.write", track="Bass", slot=0, parameter="Volume",
-            points=[[0, 0.3], [2, 0.9]])
-        copied = copy_envelopes is True        # "Bass" holds Operator: the real rule drops them
-        placed = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=64)
-        assert placed["envelopes"] == {"source": True, "copied": copied}
-        assert ("note" in placed) is (not copied)
-        if not copied:
-            assert "did not copy the clip envelopes" in placed["note"]
-        filled = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=96,
-                     count=2)
-        assert filled["envelopes"] == {"source": True, "copied": copied}
-        assert ("did not copy" in filled.get("note", "")) is (not copied)
-        moved = run(bridge, "arrangement.move_clip", clip=placed["path"], start=128)
-        assert moved["envelopes"]["copied"] is copied
-        # a clip without envelopes: nothing to lose, no note
+        yield uninstall.lanes
+    finally:
+        uninstall()
+
+
+def automate(bridge, parameter="Filter Freq", track="Bass"):
+    run(bridge, "automation.write", track=track, slot=0, parameter=parameter,
+        points=[[0, 0.3], [2, 0.9]], normalized=True)
+
+
+@pytest.mark.parametrize("keep", [True, False])
+def test_clip_envelopes_and_real_loss(bridge, song, keep):
+    import Live
+    from live_stub_ext import arrangement_live
+    uninstall = arrangement_live.install(Live, copy_envelopes=keep)
+    try:
+        automate(bridge, "Volume")
+        for options in ({}, {"count": 2}):
+            result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0,
+                         time=96 if options else 64, **options)
+            state = result["envelopes"]
+            assert state["source"] and state["copied"] is keep
+            assert ("note" in result) is (not keep)
+            if keep:
+                assert state["in"] == "clip"
+            else:
+                assert state["lost"] == state["parameters"]
+                assert "in" not in state
         plain = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=1, time=160)
         assert plain["envelopes"] == {"source": False, "copied": False} and "note" not in plain
     finally:
         uninstall()
 
 
-def test_envelopes_survive_on_a_track_without_devices(bridge, song):
-    """The measured rule: an empty MIDI track keeps the copied envelopes."""
-    import Live
-    from live_stub_ext import arrangement_live
-    uninstall = arrangement_live.install(Live, copy_envelopes="without_devices")
-    try:
-        track = run(bridge, "tracks.create", type="midi", name="Empty")
-        run(bridge, "clips.create", track="Empty", slot=0, length=4)
-        run(bridge, "automation.write", track="Empty", slot=0, parameter="Volume",
-            points=[[0, 0.3], [2, 0.9]])
-        placed = run(bridge, "arrangement.duplicate_clip", track="Empty", slot=0, time=8)
-        assert placed["envelopes"] == {"source": True, "copied": True} and "note" not in placed
-        assert track["name"] == "Empty"
-    finally:
-        uninstall()
+def test_envelopes_survive_on_a_track_without_devices(bridge, song, lanes):
+    run(bridge, "tracks.create", type="midi", name="Empty")
+    run(bridge, "clips.create", track="Empty", slot=0, length=4)
+    automate(bridge, "Volume", "Empty")
+    placed = run(bridge, "arrangement.duplicate_clip", track="Empty", slot=0, time=8, length=16)
+    assert placed["count"] == 1 and placed["range"] == [8, 24]
+    assert placed["envelopes"]["in"] == "clip" and "note" not in placed
+    moved = run(bridge, "arrangement.move_clip", clip=placed["clips"][0]["path"], start=32)
+    assert moved["envelopes"]["copied"] and not lanes
 
 
-def test_sections_and_ranges_list_the_lost_envelopes(bridge, song):
-    """from_scenes / copy_range name every clip and parameter whose envelope Live dropped."""
-    import Live
-    from live_stub_ext import arrangement_live
-    uninstall = arrangement_live.install(Live, copy_envelopes="without_devices")
-    try:
-        for parameter in ("Volume", "Filter Freq"):
-            run(bridge, "automation.write", track="Bass", slot=0, parameter=parameter,
-                points=[[0, 0.3], [2, 0.9]], normalized=True)
-        result = run(bridge, "arrangement.from_scenes",
-                     sections=[{"scene": "Intro", "bars": 2, "repeat": 2}, {"scene": "Verse"}],
-                     start=17, unit="bars")
-        assert len(result["envelopes_lost"]) == 1            # Drums / Vocals have no envelopes
-        lost = result["envelopes_lost"][0]
-        assert (lost["track"], lost["clip"], lost["at"]) == ("Bass", "Bass Loop", [64.0, 72.0])
-        assert sorted(p["name"] for p in lost["parameters"]) == ["Filter Freq", "Track Volume"]
-        assert "envelopes_lost" in result["note"] and "automation.record" in result["note"]
-    finally:
-        uninstall()
+@pytest.mark.parametrize("length", [32, 35.5, 2])
+def test_automated_loop_and_tail(bridge, song, lanes, length):
+    track = song.tracks[0]
+    source = track.clip_slots[0].clip
+    source.loop_end = 16
+    automate(bridge)
+    slots = [slot.clip for slot in track.clip_slots]
+    placed = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=64, length=length)
+    expected = [[64+i, 64+min(i+16, length), 0] for i in range(0, int(length), 16)]
+    assert lanes["Filter Freq"] == expected
+    assert placed["count"] == len(expected) and placed["range"] == [64, 64+length]
+    assert placed["envelopes"]["copied"] and placed["envelopes"]["in"] == "track automation"
+    assert "note" not in placed and "envelopes_lost" not in placed
+    assert [slot.clip for slot in track.clip_slots] == slots
+    assert source.loop_end == 16 and source.has_envelopes
+    assert all(c.loop_end == 16 and not c.has_envelopes for c in track.arrangement_clips
+               if c.start_time >= 64)
+
+
+def test_scenes_write_each_pass_but_arrangement_copies_leave_lanes(bridge, song, lanes):
+    for parameter in ("Volume", "Filter Freq"):
+        automate(bridge, parameter)
+    result = run(bridge, "arrangement.from_scenes", tracks=["Bass"],
+                 sections=[{"scene": "Intro", "bars": 2, "repeat": 2}], start=17, unit="bars")
+    assert result["placed"] == 4 and "envelopes_lost" not in result and "note" not in result
+    row, = result["envelopes"]
+    assert (row["track"], row["clip"], row["at"]) == ("Bass", "Bass Loop", [64, 72])
+    assert row["in"] == "track automation"
+    copied = run(bridge, "arrangement.copy_range", start=64, end=80, destination=96)
+    assert copied["copied"] == 4
+    path = next(c["path"] for c in run(bridge, "arrangement.list", track="Bass")["clips"]
+                if c["start_time"] == 64)
+    duplicate = run(bridge, "arrangement.duplicate_clip", clip=path, time=120)
+    moved = run(bridge, "arrangement.move_clip", clip=path, start=128)
+    for result in (copied, duplicate, moved):
+        warning, = result["automation_not_copied"]
+        assert sorted(p["name"] for p in warning["parameters"]) == ["Filter Freq", "Track Volume"]
+        assert "automation_not_copied" in result["note"]
+    assert lanes["Filter Freq"] == lanes["Track Volume"] == [[i, i+4, 0] for i in range(64, 80, 4)]
     clean = run(bridge, "arrangement.from_scenes", sections=["Intro"], tracks=["Drums"],
                 start=65, unit="bars")
-    assert "envelopes_lost" not in clean
+    assert "envelopes" not in clean and "envelopes_lost" not in clean
+
+
+def test_automated_intro_once_and_count_restarts(bridge, song, lanes):
+    source = song.tracks[0].clip_slots[0].clip
+    source.loop_start = 1
+    automate(bridge)
+    run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16, length=9)
+    run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=32, count=2)
+    assert lanes["Filter Freq"] == [[16, 20, 0], [20, 23, 1], [23, 25, 1],
+                                    [32, 36, 0], [36, 40, 0]]
+
+
+def test_full_session_warns_on_spill_and_protects_next_clip(bridge, song, lanes):
+    track = song.tracks[0]
+    automate(bridge)
+    for slot in track.clip_slots:
+        if not slot.has_clip:
+            slot.create_clip(4.0)
+    result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16, length=6)
+    assert result["envelopes"]["past_end"] == [[22, 24]]
+    assert result["range"] == [16, 22] and "past_end" in result["note"]
+    factory.add_arrangement_clip(track, start_time=38, length=4, name="Keep")
+    result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=32,
+                 length=12, replace=False)
+    assert result["range"] == [32, 38]
+    assert result["envelopes"]["without_automation"] == [[36, 38]]
+    assert lanes["Filter Freq"][-1] == [32, 36, 0]
+    assert spans(track)[-1] == ("Keep", 38, 42)
+
+
+def test_partial_pass_cleans_up_on_failure(bridge, song, lanes, monkeypatch):
+    track = song.tracks[0]
+    automate(bridge)
+    before = [slot.clip for slot in track.clip_slots]
+
+    def reject(*args):
+        raise RuntimeError("copy failed")
+
+    monkeypatch.setattr(type(track), "duplicate_clip_to_arrangement", reject)
+    error = fail(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16, length=2)
+    assert "copy failed" in error["message"]
+    assert before == [slot.clip for slot in track.clip_slots]
+
+
+def test_cross_track_reports_only_missing_device(bridge, song, lanes):
+    automate(bridge)
+    automate(bridge, "Volume")
+    result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16,
+                 target_track="Drums")
+    assert result["envelopes"]["copied"]
+    assert result["envelopes"]["lost"] == [{"name": "Filter Freq", "device": "Operator"}]
+    assert lanes == {"Track Volume": [[16, 20, 0]]}
+
+
+def test_nonlooping_pass_and_tail(bridge, song, lanes):
+    source = song.tracks[0].clip_slots[0].clip
+    source.looping = False
+    automate(bridge)
+    result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16, length=6)
+    assert result["range"] == [16, 22] and result["count"] == 2
+    assert lanes["Filter Freq"] == [[16, 20, 0], [20, 22, 0]]
+    assert not source.looping and source.length == 4
+
+
+def test_pass_limit_and_plain_loop_on_automated_track(bridge, song, lanes):
+    automate(bridge)
+    result = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=0, time=16,
+                 length=513 * 4)
+    assert result["count"] == 1
+    assert result["envelopes"]["without_automation"] == [[20, 16 + 513 * 4]]
+    plain = run(bridge, "arrangement.duplicate_clip", track="Bass", slot=1, time=3000, length=32)
+    assert plain["count"] == 1 and plain["range"] == [3000, 3032]
+    assert plain["envelopes"] == {"source": False, "copied": False}
+    assert lanes["Filter Freq"] == [[16, 20, 0]]
+
+
+def test_warped_audio_scene_tail_stops_before_next_clip(bridge, song, lanes):
+    track = song.tracks[1]
+    track.clip_slots[0].clip.warping = True
+    automate(bridge, "Volume", "Vocals")
+    factory.add_arrangement_clip(track, start_time=26, length=4, name="Keep", audio=True)
+    result = run(bridge, "arrangement.from_scenes", tracks=["Vocals"], start=16,
+                 sections=[{"scene": "Intro", "length": 16}], replace=False)
+    assert result["placed"] == 2 and "stopped" in result["note"]
+    assert lanes["Track Volume"] == [[16, 24, 0], [24, 26, 0]]
+    assert spans(track)[-1] == ("Keep", 26, 30)

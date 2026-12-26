@@ -15,7 +15,7 @@ Arrangement clips are addressed by `track` + `index` (0-based, in time order), b
 or a clip name).
 
 Building a song: `live_arrangement_from_scenes` lays scenes out as sections in one call,
-`live_arrangement_duplicate_clip(length=...)` fills a range with one clip,
+`live_arrangement_duplicate_clip(length=...)` fills a range from one source,
 `live_arrangement_copy_range` repeats a section, `live_arrangement_resize_clip` changes a clip's
 length on the timeline. Track automation lanes: `live_automation_record`.
 
@@ -259,9 +259,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             target_track: Destination track (default: the source clip's own track). Must be the
                 same kind (MIDI/audio).
             unit: "beats" (default) or "bars" — for `time` and `length`.
-            length: Fill this much (8 with unit="bars" = 8 bars, "8.0.0"): a looping clip
-                becomes ONE clip whose loop repeats over the length; a non-looping clip is
-                repeated back to back, the last copy cut at the end.
+            length: Fill this much (8 with unit="bars" = 8 bars, "8.0.0"): plain loops stretch,
+                automated Session loops can produce one clip per pass. Non-looping clips
+                repeat back to back with the last copy cut to fit.
             count: Or: place this many back-to-back copies (1..512).
             replace: With length/count, first delete clips on the destination track that start
                 inside the filled range (default true — like pasting over them).
@@ -271,12 +271,15 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             envelopes: {source, copied}, note?). With length/count: {"clips": [...], "count",
             "range": [start, end], "start_bar", "envelopes", "note"?}.
 
-        Gotchas: notes and loop settings travel with the copy; clip envelopes are NOT reliably
-        copied (Live 12.4.5 copied them on a track without devices but dropped all of them with
-        an instrument on the track) — check `envelopes.copied`; when false, record the
-        automation with live_automation_record or redraw it. A clip cannot be
-        stretched over a clip that starts later on the same track (`note` says where Live
-        stopped it). To lay out whole scenes use `live_arrangement_from_scenes`.
+        Session envelopes usually become track automation on tracks with devices (Live
+        12.4.6). Check envelopes.in ("clip" or "track automation"), parameters and lost.
+        copied means at least one parameter appears automated or retains its envelope.
+        Automation state cannot verify a particular time range. Only mixer envelopes
+        transfer across tracks. For a partial pass leave an empty Session slot on the
+        source track for a temporary copy. Beyond 512 passes a loop stretches instead.
+        Check past_end (possible spill) and
+        without_automation (missing repeats) in beats. Arrangement sources leave track
+        lanes behind (automation_not_copied). Use live_arrangement_from_scenes for scenes.
         """
         cmd = "arrangement.duplicate_clip"
         error = clip_address(track, slot, clip, cmd) or _unit_error(unit, cmd) or \
@@ -319,7 +322,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         loop resized to 8 bars plays 4 times) — that is how to extend a loop in the
         arrangement (changing the loop itself does not change the timeline length). Live stops
         a lengthened clip at the next clip on the track (`capped`). Unwarped audio cannot be
-        resized in beats.
+        resized in beats. Track lanes neither repeat on extension nor shrink on a cut.
         """
         cmd = "arrangement.resize_clip"
         error = _selector(track, index, at, clip, cmd) or _unit_error(unit, cmd) or \
@@ -362,15 +365,14 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
         Returns:
             {"sections": [{"scene", "name", "start", "end", "start_bar", "length", "clips",
-            "tracks"}], "start", "end", "end_bar", "placed", "envelopes_lost"?: [{"track",
-            "clip", "path", "at": [beats], "parameters": [{"name", "device"}]}], "note"?}
+            "tracks"}], "start", "end", "end_bar", "placed", "envelopes"?: [{"track",
+            "clip", "path", "at": [beats], "parameters", "in"?, "lost"?, "past_end"?,
+            "without_automation"?}], "note"?}
 
-        Gotchas: looping clips repeat inside their section, non-looping ones are repeated and
-        cut. Tracks without a clip in a scene stay empty there. Scene tempo/signature changes are
-        not written. Live drops clip envelopes on tracks with devices: `envelopes_lost` names
-        each clip, its parameters and where the copies start. Read an envelope with
-        `live_automation_get` and record it in real time with `live_automation_record`. Check
-        the result with `live_arrangement_overview`.
+        Plain loops stretch. Session envelopes can become track automation, so one
+        section may place multiple copies per track. Leave an empty Session slot for a
+        partial pass (see live_arrangement_duplicate_clip). Replacing clips does not
+        clear existing lanes. Scene tempo and signature changes are ignored.
         """
         cmd = "arrangement.from_scenes"
         error = _unit_error(unit, cmd) or _position_error(start, "start", unit, cmd)
@@ -419,10 +421,12 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         Returns:
             {"copied": n, "range": [start, end], "destination": [start, end],
             "tracks": [{"name", "clips"}], "skipped"?: [{"track", "name", "start_time",
-            "reason"}]}
+            "reason"}], "envelopes"?, "automation_not_copied"?, "note"?}
 
         Gotchas: clips that start before the range are skipped (listed); clips running past
         the end are cut on the copy. The destination must not overlap the range.
+        Track lanes stay behind. automation_not_copied lists automated parameters by
+        track, regardless of range. Rebuild from Session to repeat those curves.
         """
         cmd = "arrangement.copy_range"
         error = _unit_error(unit, cmd) or _position_error(start, "start", unit, cmd) or \
@@ -496,12 +500,12 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
         Returns:
             {"moved_from": beats, "clip": {new clip summary with its new path/index},
-            "envelopes"?: {source, copied}, "note"?}
+            "envelopes": {source, copied, ...}, "automation_not_copied"?, "note"?}
 
         Gotchas: Live's API cannot move clips directly, so this duplicates the clip to the new
         place and deletes the original (one undo step) — the clip gets a new path/index.
-        Moving onto other clips cuts them, as in Live's UI. Clip envelopes may not survive the
-        move (`envelopes.copied` false + `note`; undo restores the original).
+        Moving onto other clips cuts them. Track lanes stay at the original position.
+        automation_not_copied lists automated parameters on the source track.
         """
         cmd = "arrangement.move_clip"
         error = _selector(track, index, at, clip, cmd) or _unit_error(unit, cmd) or \
