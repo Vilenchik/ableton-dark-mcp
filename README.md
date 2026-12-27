@@ -5,7 +5,6 @@
 ### Make music in Ableton Live 12 with any MCP client that supports stdio
 
 Create MIDI clips, design Serum 2 patches, automate plug-ins, arrange tracks and analyze your mix.
-Connect from Codex, Cursor, Gemini CLI, Claude or another compatible client.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
@@ -40,7 +39,6 @@ cd ableton-dark-mcp
 
 The installer sets up the Remote Script and the local MCP server.
 [Register the executable](docs/INSTALL.md#other-mcp-clients) as a stdio server named `darklive` in your client.
-For automatic Claude Desktop and Claude Code setup, omit `--client generic`.
 
 **2. Enable it in Ableton Live**
 
