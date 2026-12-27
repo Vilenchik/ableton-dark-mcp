@@ -1,5 +1,8 @@
+# Use LF for text and CRLF for PowerShell scripts.
 * text=auto eol=lf
 *.ps1 text eol=crlf
+
+# Preserve binary presets and media byte for byte.
 *.adg binary
 *.png binary
 *.jpg binary
