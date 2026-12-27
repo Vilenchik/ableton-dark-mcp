@@ -314,7 +314,8 @@ def render(data: dict[str, Any]) -> str:
           "Regenerate with: .venv/bin/python installers/gen_tools_doc.py -->\n\n")
     write(f"**{len(tools)} MCP tools** in {len(by_module)} modules, backed by "
           f"**{len(commands)} bridge commands** in {len(namespaces)} namespaces "
-          f"({mutating} of them mutating = one undo step each).\n\n")
+          f"({mutating} mutating). Live Undo cannot revert file edits by "
+          "[`live_automation_bend`](#live_automation_bend).\n\n")
     write("Conventions shared by every tool (see `docs/ARCHITECTURE.md` §5 and "
           "`remote_script/DarkLive/resolve.py`):\n\n")
     write("- `track`: index into `song.tracks`, name (exact, case-insensitive, unique prefix, "
@@ -347,6 +348,13 @@ def render(data: dict[str, Any]) -> str:
         for tool in by_module[module]:
             write(f"#### `{tool.name}`\n\n")
             write(f"{first_line(tool.description or '')}\n\n")
+            if tool.name == "live_automation_bend":
+                write("Stop playback and save the set. Inspect the track to find `target_id`, "
+                      "then preview the intended `segment_starts` (absolute beats from zero) "
+                      "and `bend` (−1 to 1) with `confirm=false`. Repeat the same edit with "
+                      "`confirm=true` and the preview's `sha256`. Live Undo cannot revert "
+                      "this file edit. Immediately reopen the set in Live. Saving from the "
+                      "old window overwrites the bends.\n\n")
             args = tool_args(tool)
             if args:
                 write("| Argument | Type | Default |\n|---|---|---|\n")
@@ -364,7 +372,8 @@ def render(data: dict[str, Any]) -> str:
 
     write("## Bridge commands\n\n")
     write("Every command registered in the Remote Script (`system.commands` returns the same "
-          "list at runtime). *M* = mutating (one undo step).\n\n")
+          "list at runtime). *M* = mutating. Live Undo cannot revert writes to the "
+          "saved set by `automation.bend`.\n\n")
     write("| Command | M | Parameters | MCP tool | Description |\n|---|---|---|---|---|\n")
     for spec in commands:
         params = ", ".join(

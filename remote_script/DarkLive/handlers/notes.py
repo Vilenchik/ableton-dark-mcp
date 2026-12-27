@@ -1689,9 +1689,9 @@ def map_rows_to_kit(rows, pads, rack_name):
 
 @command("notes.write_pattern", mutating=True,
          doc="Write a step-sequencer pattern: {pitch: 'x...x...'} per row")
-def notes_write_pattern(ctx, track=None, slot=None, clip=None, pattern=None, step=0.25,
+def notes_write_pattern(ctx, track=None, slot=None, clip=None, pattern=None, step=0.5,
                         start=0.0, velocity=100, accent_velocity=127, ghost_velocity=50,
-                        gate=0.9, repeat=1, swing=0.0, clear=True, create=True, extend=True,
+                        gate=1.0, repeat=1, swing=0.0, clear=True, create=True, extend=True,
                         kit=True):
     """Write drum/step patterns.
 
@@ -1703,7 +1703,7 @@ def notes_write_pattern(ctx, track=None, slot=None, clip=None, pattern=None, ste
             ``x`` hit, ``X`` accent, ``o`` ghost, ``1``-``9`` velocity level
             (9 = 127), ``_`` or ``=`` hold the previous hit one more step,
             ``.`` ``-`` ``0`` rest; spaces and ``|`` are ignored.
-        step: step length — beats or "1/16" (default 0.25 = 16th notes).
+        step: step length — beats or "1/8" (default 0.5 = eighth notes).
         start: where the pattern begins, beats.
         velocity, accent_velocity, ghost_velocity: velocities for x / X / o.
         gate: note length as a fraction of a step (0.05..1).
@@ -2018,7 +2018,7 @@ def _arp_sequence(style, pitches, root, octaves, rng):
          doc="Write an arpeggio or a simple bassline from chords (symbols, Roman numerals, "
              "degrees)")
 def notes_write_arp(ctx, track=None, slot=None, clip=None, chords=None, key=None, start=0.0,
-                    duration=None, rate="1/16", style="up", octaves=1, octave=3, gate=0.8,
+                    duration=None, rate="1/8", style="up", octaves=1, octave=3, gate=1.0,
                     velocity=100, accent_velocity=None, swing=0.0, seed=None, clear=True,
                     create=True, extend=True):
     """Arpeggiate a chord progression (or play its roots as a bassline).
@@ -2030,7 +2030,7 @@ def notes_write_arp(ctx, track=None, slot=None, clip=None, chords=None, key=None
             {"chord", "start"?, "duration"?, "octave"?}.
         key: "song" (default), "A minor", "F# dorian" ... (numerals/degrees).
         start: beat of the first chord; duration: beats per chord (default one bar).
-        rate: step length — "1/16" (default), "1/8", "1/8T", 0.25 ...
+        rate: step length — "1/8" (default), "1/16", "1/8T", 0.25 ...
         style: up, down, updown, downup, random (seeded), chord (repeated
             stabs), root (bassline: the root on every step), root_fifth,
             octave (root / root + 12), pedal (root alternating with the other

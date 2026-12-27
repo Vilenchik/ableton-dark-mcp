@@ -73,7 +73,7 @@ def test_eight_bar_beat_through_the_tools(tcp_bridge, song, real_routing):
     assert [d.name for d in drums.devices] == ["Kit-Core 909"]
 
     # 3. an 8-bar drum pattern (16ths, repeated over 8 bars)
-    pattern = tool("live_clip_write_pattern", track="LB Drums", slot=0,
+    pattern = tool("live_clip_write_pattern", track="LB Drums", slot=0, step="1/16",
                    pattern={"kick": "x...x...x...x...", "snare": "....x.......x...",
                             "hat": "x.x.x.x.x.x.x.x."}, repeat=8)
     clip = drums.clip_slots[0].clip

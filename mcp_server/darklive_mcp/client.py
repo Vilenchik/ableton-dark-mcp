@@ -2,8 +2,7 @@
 
 Wire protocol: ``docs/PROTOCOL.md``. One JSON object per line, UTF-8, ``\\n`` terminated, max
 16 MiB per line. The client is synchronous and thread-safe (a single re-entrant lock serialises
-requests), connects lazily on the first request and reconnects once automatically when the socket
-turns out to be dead (Live restarted, control surface reloaded, laptop slept).
+requests), connects lazily on the first request and reconnects on the next call after a disconnect.
 
 Typical use::
 
@@ -24,6 +23,7 @@ import socket
 import sys
 import threading
 import uuid
+from time import monotonic
 from typing import Any
 
 from .errors import DROPPED_AFTER_ACCEPT, MACOS_LOCAL_NETWORK_HINT, BridgeError
@@ -237,9 +237,8 @@ class BridgeClient:
               rejection, or ``bad_request`` for an unparseable line) is raised for the request in
               flight — as `invalid_state` / `bad_request`, not as a connection error — and the
               socket is closed.
-            - Reconnects once automatically when an established socket turns out to be dead;
-              a command that was already delivered is retried, so it can run twice. Only
-              genuinely dropped sockets trigger this, never a timeout.
+            - Only system.ping retries a dropped reused connection. Other commands
+              may have completed before the reply was lost.
             - On timeout the socket is closed (the late answer would desynchronise the stream)
               and the command may still complete inside Live.
         """
@@ -295,8 +294,8 @@ class BridgeClient:
                         ) from exc
                     response = self._read_response(sock, req_id, cmd, wait)
                 except BridgeError as exc:
-                    if exc.type == "connection" and attempt == 0 and reused:
-                        # An established socket died between requests: reconnect and retry once.
+                    if exc.type == "connection" and attempt == 0 and reused and cmd == "system.ping":
+                        # Only the side-effect-free ping is safe to replay after a lost reply.
                         log.debug("DarkLive socket dropped, reconnecting (%s)", exc.message)
                         self.close()
                         last = exc
@@ -325,8 +324,9 @@ class BridgeClient:
 
     def _read_response(self, sock: socket.socket, req_id: str, cmd: str, wait: float) -> Any:
         """Read lines until the response with our id shows up; skip events/foreign ids."""
+        deadline = monotonic() + wait + _SOCKET_GRACE
         while True:
-            line = self._read_line(sock, cmd, wait)
+            line = self._read_line(sock, cmd, wait, deadline)
             try:
                 msg = json.loads(line.decode("utf-8"))
             except (UnicodeDecodeError, ValueError) as exc:
@@ -370,9 +370,16 @@ class BridgeClient:
             endpoint=self.endpoint,
         )
 
-    def _read_line(self, sock: socket.socket, cmd: str, wait: float) -> bytes:
+    def _read_line(self, sock: socket.socket, cmd: str, wait: float,
+                   deadline: float) -> bytes:
         """Read one ``\\n`` terminated line from the socket, honouring the 16 MiB cap."""
         while True:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise BridgeError(
+                    "timeout", f"no answer from {self.endpoint} within {wait:g}s",
+                    cmd=cmd, endpoint=self.endpoint, timeout=wait,
+                )
             nl = self._buf.find(b"\n")
             if nl >= 0:
                 line = bytes(self._buf[:nl])
@@ -386,6 +393,7 @@ class BridgeClient:
                 self._buf = bytearray()
                 raise self._too_long(size, cmd)
             try:
+                sock.settimeout(remaining)
                 chunk = sock.recv(65536)
             except socket.timeout as exc:
                 raise BridgeError(

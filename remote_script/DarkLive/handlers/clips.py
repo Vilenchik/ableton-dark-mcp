@@ -426,6 +426,16 @@ def resolve_slot(ctx, track=None, slot=None, clip=None):
     return ctx.clip_slot(track, slot)
 
 
+def _initial_midi_grid(clip):
+    """Use eighths for a fresh editor. The view is optional on older hosts."""
+    view = compat.safe_getattr(clip, "view")
+    if compat.has(view, "grid_quantization"):
+        try:
+            view.grid_quantization = 7  # Live.Clip.GridQuantization.g_eighth
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            return
+
+
 def midi_clip_for_writing(ctx, track=None, slot=None, clip=None, create=True,
                           length=None, name=None):
     """The MIDI clip to write notes into — created in the slot when missing.
@@ -475,6 +485,7 @@ def midi_clip_for_writing(ctx, track=None, slot=None, clip=None, create=True,
     wanted = float(length) if length else bar
     bars = max(1, int(math.ceil(wanted / bar - 1e-9)))
     new_clip = live_call("create_clip", clip_slot.create_clip, float(bars * bar))
+    _initial_midi_grid(new_clip)
     if name:
         live_call("clip.name", setattr, new_clip, "name", str(name))
     return new_clip, True
@@ -831,6 +842,8 @@ def clips_create(ctx, track, slot=None, length=4.0, unit="beats", name=None,
         new_clip = live_call("create_clip", clip_slot.create_clip, float(beats))
     if new_clip is None:
         new_clip = compat.safe_getattr(clip_slot, "clip")
+    if not file_path:
+        _initial_midi_grid(new_clip)
     if name is not None:
         live_call("clip.name", setattr, new_clip, "name", str(name))
     if color_index is not None:

@@ -881,8 +881,8 @@ class Installer(Ops):
         args = self.args
         if args.client == "generic" and args.dark_electronics == "claude":
             raise InstallError("--client generic conflicts with --dark-electronics claude")
-        if args.dark_electronics_dir is not None and not args.dark_electronics:
-            raise InstallError("--dark-electronics-dir requires --dark-electronics codex or claude")
+        if bool(args.dark_electronics) != bool(args.dark_electronics_dir):
+            raise InstallError("provide both --dark-electronics and --dark-electronics-dir")
         if args.port is not None and not 1 <= args.port <= 65535:
             raise InstallError("--port must be between 1 and 65535 (got %d)" % args.port)
         if args.token is not None and not _TOKEN_RE.match(args.token):
@@ -1490,7 +1490,7 @@ class Installer(Ops):
         base = (self.host.home / ".agents" / "skills" if target == "codex"
                 else claude_skills_dir(self.host))
         dest = base / ELECTRONICS_NAME
-        source = self.args.dark_electronics_dir or SKILL_SOURCE.with_name(ELECTRONICS_NAME)
+        source = self.args.dark_electronics_dir
         self.step("Installing dark-electronics for %s" % target)
         try:
             if str(source).startswith(("//", "\\\\")):
@@ -1807,7 +1807,7 @@ def build_parser() -> argparse.ArgumentParser:
                                "use --no-mcp --no-remote-script for this skill alone")
     optional.add_argument("--dark-electronics-dir", type=Path, metavar="DIR",
                           help="local skill directory containing SKILL.md "
-                               "(default: skills/dark-electronics in the package)")
+                               "(required with --dark-electronics)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print every action, write nothing")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)

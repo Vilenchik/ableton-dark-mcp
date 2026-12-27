@@ -32,7 +32,7 @@ def generate_euclidean_rhythm(
     rotation: int = 0,
     pitch: int = 36,
     velocity: int = 100,
-    step_duration: float = 0.25,
+    step_duration: float = 0.5,
 ) -> dict:
     """Generate a Euclidean rhythm using the Bjorklund algorithm.
 
@@ -106,7 +106,7 @@ def layer_euclidean_rhythms(
         rot = int(layer.get("rotation", 0))
         pitch = int(layer["pitch"])
         vel = int(layer.get("velocity", 100))
-        dur = float(layer.get("step_duration", 0.25))
+        dur = float(layer.get("step_duration", 0.5))
 
         pattern = gen.bjorklund(p, s)
         if rot:

@@ -37,10 +37,16 @@ def run(host, *args):
 
 @pytest.mark.parametrize("target", ["codex", "claude"])
 def test_adjacent_package(host, package, target):
+    assert run(host, "--dark-electronics", target)[0] == 1
+    assert not host.home.exists()
+
+
+@pytest.mark.parametrize("target", ["codex", "claude"])
+def test_explicit_folder(host, package, target):
     base = (host.home / ".agents" / "skills" if target == "codex"
             else Path(host.env("CLAUDE_CONFIG_DIR")) / "skills")
     dest = base / "dark-electronics"
-    args = ("--dark-electronics", target)
+    args = ("--dark-electronics", target, "--dark-electronics-dir", str(package))
     code, output = run(host, *args, "--dry-run")
     assert code == 0 and "[dry-run]" in output and str(dest) in output
     assert not base.exists() and not host.home.exists()
@@ -68,13 +74,13 @@ def test_invalid_package(host, package, entry):
         (package / "SKILL.md").rename(package / "other.md")
     else:
         (package / "SKILL.md").write_bytes(entry)
-    code, output = run(host, "--dark-electronics", "codex")
+    code, output = run(host, "--dark-electronics", "codex", "--dark-electronics-dir", str(package))
     assert code == 1 and "SKILL.md" in output and not host.home.exists()
 
 
 @pytest.mark.parametrize("change", ["assets/data.bin", "extra.txt", "SKILL.md"])
 def test_divergence_preserved(host, package, change):
-    args = ("--dark-electronics", "claude")
+    args = ("--dark-electronics", "claude", "--dark-electronics-dir", str(package))
     assert run(host, *args)[0] == 0
     dest = install.claude_skills_dir(host) / "dark-electronics"
     (dest / change).write_bytes(b"mine")
@@ -95,7 +101,28 @@ def test_normal_install_keeps_generic_skill_separate(host, package, monkeypatch)
     assert install.main(args, host=host) == 0
     assert not (base / "dark-electronics").exists()
     archive = install.skill_zip_path(host).read_bytes()
-    assert install.main(args + ["--dark-electronics", "claude"], host=host) == 0
+    assert install.main(args + ["--dark-electronics", "claude", "--dark-electronics-dir", str(package)], host=host) == 0
     assert (base / "dark-electronics/SKILL.md").is_file()
     assert (base / "darklive/SKILL.md").read_bytes() == (generic / "SKILL.md").read_bytes()
     assert install.skill_zip_path(host).read_bytes() == archive
+
+def test_generic_joint_install(host, package, monkeypatch, tmp_path):
+    calls = []
+
+    def remote(self, path):
+        calls.append(path)
+
+    def server(self):
+        calls.append("mcp")
+        return ("fake-mcp", [])
+
+    monkeypatch.setattr(install.Installer, "install_remote_script", remote)
+    monkeypatch.setattr(install.Installer, "install_mcp_server", server)
+    scripts = tmp_path / "Remote Scripts"
+    scripts.mkdir()
+    args = ["--client", "generic", "--dark-electronics", "codex",
+            "--dark-electronics-dir", str(package), "--remote-scripts-dir", str(scripts)]
+    assert install.main(args, host=host) == 0
+    assert calls == [scripts, "mcp"]
+    assert install.electronics_tree(host.home / ".agents/skills/dark-electronics") == (
+        install.electronics_tree(package))

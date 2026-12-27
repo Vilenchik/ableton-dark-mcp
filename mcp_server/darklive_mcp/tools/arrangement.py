@@ -194,8 +194,10 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         color_index: int | None = None,
         looping: bool | None = None,
     ) -> Any:
-        """Create a clip on the arrangement timeline: an empty MIDI clip, or an audio clip from a
-        file.
+        """Create a clip on the arrangement timeline: an empty MIDI clip, or an audio clip from a file.
+
+        For generated MIDI use 4-bar phrases (8–16 bars for long notes or continuous motion).
+        Fill the clip and verify notes in both Session and Arrangement views.
 
         Args:
             track: Target track — a MIDI track for MIDI clips, an audio track with `file_path`.

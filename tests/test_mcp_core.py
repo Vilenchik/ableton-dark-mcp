@@ -172,13 +172,40 @@ def test_reconnects_after_live_drops_the_socket(client: BridgeClient, fake: Fake
     assert fake.connections == 2
 
 
-def test_retries_once_when_a_request_is_dropped(client: BridgeClient, fake: FakeBridge) -> None:
+def test_lost_reply_does_not_replay_write(client: BridgeClient, fake: FakeBridge) -> None:
     client.ping()
     fake.drop_next_request()
+    with pytest.raises(BridgeError) as error:
+        client.request("tracks.create", {"type": "audio"})
+    assert error.value.type == "connection"
+    assert client.connects == 1
     assert client.ping()["pong"] is True
-    # The dropped request and the retry both reached the server.
-    assert [r["cmd"] for r in fake.requests].count("system.ping") == 3
+    assert [r["cmd"] for r in fake.requests] == ["system.ping", "tracks.create", "system.ping"]
     assert client.connects == 2
+
+
+@pytest.mark.parametrize("chunk", [b'{"event":"tick"}\n', b'{"id":"old"}\n', b' '])
+def test_response_deadline_survives_unrelated_data(client: BridgeClient, monkeypatch, chunk) -> None:
+    from unittest.mock import Mock
+
+    now = 0.0
+    sock = Mock(spec=socket.socket)
+
+    def receive(size):
+        nonlocal now
+        now += 0.25
+        assert now <= 1.0, "client kept reading past the deadline"
+        return chunk
+
+    sock.recv.side_effect = receive
+    monkeypatch.setattr("darklive_mcp.client.monotonic", lambda: now, raising=False)
+    client._sock = sock
+    with pytest.raises(BridgeError) as error:
+        client.request("system.ping", timeout=0.5)
+    assert error.value.type == "timeout"
+    assert client._sock is None
+    sock.close.assert_called_once()
+    assert sock.settimeout.call_args.args[0] == pytest.approx(0.25)
 
 
 def test_no_retry_storm_when_live_is_gone() -> None:

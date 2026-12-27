@@ -289,8 +289,13 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         name: str | None = None,
         length: float | None = None,
     ) -> Any:
-        """Add MIDI notes to a clip — optionally replacing what is there. Creates the clip when
-        the slot is empty and grows its loop to fit the notes (both on by default).
+        """Add MIDI notes to a clip — optionally replacing what is there. Creates the clip when the slot is empty and grows its loop to fit the notes (both on by default).
+
+        Prefer 1/8, 1/4 for sustained notes and 1/16 only when needed. Use clean lengths,
+        vary velocity by accent and check live_groove_pool global_amount before using Groove
+        for swing. Preserve explicit timing.
+        For generated MIDI use 4-bar phrases (8–16 bars for long notes or continuous motion).
+        Fill the clip and verify notes in both Session and Arrangement views.
 
         Args:
             notes: List of {"pitch": 60 or "C3", "start": beats, "duration": beats,
@@ -622,12 +627,12 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         track: Ref | None = None,
         slot: Ref | None = None,
         clip: str | None = None,
-        step: float | str = 0.25,
+        step: float | str = 0.5,
         start: float = 0.0,
         velocity: float = 100,
         accent_velocity: float = 127,
         ghost_velocity: float = 50,
-        gate: float = 0.9,
+        gate: float = 1.0,
         repeat: int = 1,
         swing: float = 0.0,
         clear: bool = True,
@@ -648,7 +653,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                 `|` are ignored, so "x...|x...|x...|x..." is fine.
             track, slot / clip: Target clip. With `create` (default) an empty slot gets a new
                 clip sized to the pattern; with only `track`, the first empty slot is used.
-            step: Step length in beats or as a note value — 0.25 / "1/16" (default), "1/8",
+            step: Step length in beats or as a note value — 0.5 / "1/8" (default), "1/16",
                 "1/8T", "1/32".
             start: Beat where the pattern starts in the clip.
             velocity, accent_velocity, ghost_velocity: Velocities for x / X / o.
@@ -671,7 +676,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             "pattern_length": beats, "kit"?: {"device", "rows": {row: {"note", "pad", "how"}}},
             "warnings"?: [rows that hit an empty pad], "created"?, "extended_to"?, "merged"?}
 
-        Example: pattern={"kick": "x...x...x...x...", "snare": "....X.......X...",
+        Example: step="1/16", pattern={"kick": "x...x...x...x...", "snare": "....X.......X...",
         "hat": "x.x.x.x.x.x.x.xo"} → a 1-bar four-on-the-floor beat in 16ths.
         """
         cmd = "notes.write_pattern"
@@ -803,12 +808,12 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         clip: str | None = None,
         key: str | dict[str, Any] | None = None,
         style: str = "up",
-        rate: float | str = "1/16",
+        rate: float | str = "1/8",
         start: float = 0.0,
         duration: float | None = None,
         octaves: int = 1,
         octave: int = 3,
-        gate: float = 0.8,
+        gate: float = 1.0,
         velocity: float = 100,
         accent_velocity: float | None = None,
         swing: float = 0.0,
@@ -830,7 +835,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             style: "up", "down", "updown", "downup", "random" (seeded), "chord" (repeated
                 stabs), "root" (bassline: root on every step), "root_fifth", "octave"
                 (root / octave up), "pedal" (root alternating with the other chord tones).
-            rate: Step length: "1/16" (default), "1/8", "1/8T", 0.25 ...
+            rate: Step length: "1/8" (default), "1/16", "1/8T", 0.25 ...
             start: Beat of the first chord; duration: beats per chord (default one bar).
             octaves: Range of up/down styles (1..4).  octave: octave of the root (C3 = 60) —
                 use 1 or 2 for basslines.

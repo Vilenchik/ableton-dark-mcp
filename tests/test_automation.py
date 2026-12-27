@@ -449,12 +449,12 @@ def freq_path():
 def test_every_automation_command_is_registered(bridge):
     listing = run(bridge, "system.commands", namespace="automation")
     names = {c["cmd"] for c in listing["commands"]}
-    assert names == {"automation.list", "automation.overview", "automation.get",
+    assert names == {"automation.bend", "automation.list", "automation.overview", "automation.get",
                      "automation.write", "automation.shape", "automation.clear",
                      "automation.state", "automation.re_enable", "automation.copy",
                      "automation.record", "automation.record_status"}
     mutating = {c["cmd"] for c in listing["commands"] if c["mutating"]}
-    assert mutating == {"automation.write", "automation.shape", "automation.clear",
+    assert mutating == {"automation.bend", "automation.write", "automation.shape", "automation.clear",
                         "automation.re_enable", "automation.copy", "automation.record"}
     for entry in listing["commands"]:
         assert entry["doc"]

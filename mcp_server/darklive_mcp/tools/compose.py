@@ -127,7 +127,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         rotation: int = 0,
         pitch: Pitch = 36,
         velocity: int = 100,
-        step_duration: float = 0.25,
+        step_duration: float = 0.5,
         layers: list[dict[str, Any]] | None = None,
         repeat: int = 1,
         track: Ref | None = None,
@@ -140,7 +140,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         `steps` — or several stacked layers for polyrhythmic drums/percussion.
 
         Args:
-            pulses, steps (1..64), rotation, pitch, velocity, step_duration (beats; 0.25 =
+            pulses, steps (1..64), rotation, pitch, velocity, step_duration (beats; default 0.5 = eighths, 0.25 =
                 16ths): one rhythm; rotation shifts it left by that many steps. pitch:
                 number or name ("C1", "kick" on a Drum Rack).
             layers: instead, a list of {pulses, steps, pitch, rotation?, velocity?,
@@ -172,7 +172,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             try:
                 p, s = int(spec["pulses"]), int(spec.get("steps", 16))
                 rot = int(spec.get("rotation", 0))
-                dur = float(spec.get("step_duration", 0.25))
+                dur = float(spec.get("step_duration", 0.5))
                 vel = int(spec.get("velocity", 100))
             except (TypeError, ValueError) as exc:
                 return tool_error(f"layer {index}: {exc}", cmd=cmd)

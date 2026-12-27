@@ -99,6 +99,7 @@ SAMPLE_ARGS = {
     "live_arrangement_resize_clip": {"track": "Bass", "index": 0, "length": 8},
     "live_audio_analyze": {"track": "Vocals", "slot": 0},
     "live_automation_overview": {"track": "Bass"},
+    "live_automation_bend": {"track": 0},
     "live_automation_get": {"parameter": "Volume", "track": "Bass", "slot": 0},
     "live_automation_write": {"parameter": "Volume", "track": "Bass", "slot": 0,
                               "points": [{"time": 0, "value": 0.5}, {"time": 2, "value": 0.8}]},

@@ -96,7 +96,11 @@ sent to `127.0.0.1:9889`, so discovery works on the same machine when broadcasts
 
 - Max line length 16 MiB; larger results must be paged by the handler (`offset`/`limit` args).
 - The server never blocks the socket thread on the LOM; it enqueues and waits on an Event.
-- Client must handle a closed socket by reconnecting on the next request (with one retry).
+- BridgeClient reconnects on the next request. Only `system.ping` retries once on a dropped
+  reused socket. A lost reply leaves execution uncertain. Check state before repeating a write.
+  Request IDs correlate responses and provide no deduplication.
+- After sending, BridgeClient uses one monotonic response deadline (`timeout` plus 0.5 s
+  for the server timeout envelope). Events, unrelated IDs and partial reads share that budget.
 - Keep‑alive: clients may send `system.ping` every 30 s; the server closes idle sockets after 10 min.
 - Not HTTP: a line that is an HTTP request line (`POST / HTTP/1.1`, `GET … HTTP/1.1` …) gets a
   plain `HTTP/1.1 403` answer and the connection is closed before anything after it runs. This

@@ -126,6 +126,7 @@ def test_create_midi_clip(bridge, song):
     assert result["path"] == "song.tracks[0].clip_slots[3].clip"
     assert result["length"] == 8 and result["name"] == "New"
     assert song.tracks[0].clip_slots[3].clip.color_index == 5
+    assert song.tracks[0].clip_slots[3].clip.view.grid_quantization == 7
 
     auto = run(bridge, "clips.create", track="Bass")
     assert auto["slot"] == 2 and auto["length"] == 4

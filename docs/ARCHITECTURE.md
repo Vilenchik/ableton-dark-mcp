@@ -65,7 +65,7 @@ DarkLive/
 │   │                                  #   signature, bars.beats.sixteenths, detail, paging) — §4
 │   ├── plugin_racks_lib.py            # generated rack presets (.adg XML) exposing VST3 parameters
 │   ├── plugin_maps/*.json             # shipped name -> VST3 ParameterId maps (Serum 2, Serum 2 FX)
-│   └── handlers/                      # ONE FILE PER MODULE, auto-discovered
+│   └── handlers/                      # auto-discovered, namespaces may span files
 │       ├── __init__.py                # empty (registry uses pkgutil to import every module here)
 │       ├── system.py   lom.py   eval.py                     # core
 │       ├── transport.py scenes.py view.py                   # module A
@@ -74,7 +74,7 @@ DarkLive/
 │       ├── devices.py plugins.py racks.py                   # module D
 │       ├── plugin_racks.py                                  # plugin_racks.expose/map/presets
 │       ├── browser.py samples.py                            # module E
-│       ├── automation.py cues.py                            # module F
+│       ├── automation.py curves.py cues.py                  # module F
 │       └── devtools.py                                      # system.reload (dev hot reload)
 ├── mcp_server/
 │   ├── pyproject.toml                 # name "darklive-mcp", script entry `darklive-mcp = darklive_mcp.__main__:main`
@@ -140,8 +140,12 @@ shared stub.
   If it times out it returns `error.type = "timeout"` but the command may still execute later.
 - Every handler runs inside `try/except`; exceptions become `error` envelopes with `type`,
   `message`, `traceback`. The script must never crash Live and never leave the queue stuck.
-- `song.begin_undo_step()/end_undo_step()` wrap every mutating command so each command is one
-  undo step (handler declares `mutating=True` in the decorator).
+- `song.begin_undo_step()/end_undo_step()` group in-memory changes for Live Undo.
+  `automation.bend` in `handlers/curves.py` declares `mutating=True`, but Live Undo cannot
+  revert its edits to the saved `.als`. Stop playback and save the set. Preview the intended
+  segments and bend, then repeat the same request with `confirm=true` and the preview's
+  `sha256`. Immediately reopen the set in Live before saving again. Saving from the old
+  window overwrites the file edits.
 - `disconnect()` stops the server, closes sockets, stops the beacon. Reload‑safe.
 - A failed bind (port still held after opening a set or re-selecting the control surface) is
   retried from `update_display`: every 1 s for 3 min, then every 10 s (`system.status` →
@@ -310,7 +314,7 @@ After copying, the user enables **Preferences → Link, Tempo & MIDI → Control
   `live_cue_add`, `live_browser_load`, `live_lom_get`. Exceptions: `live_tracks_*` (named in the
   original spec) and the system entry points `live_status`, `live_connect`, `live_discover`,
   `live_commands`, `live_log`. `installers/gen_tools_doc.py --check` enforces the rule. There are
-  188 tools (204 bridge commands) — rich tools with optional args instead of dozens of tiny ones. Every tool
+  189 tools (205 bridge commands) — rich tools with optional args instead of dozens of tiny ones. Every tool
   has a precise docstring (what, args, returns, gotchas) for MCP clients. `docs/TOOLS.md`
   is generated from the code; every bridge command maps to a tool or to a documented composite.
 - Tools return compact text/JSON: `create_app` hands each tool module a registrar whose `tool()`

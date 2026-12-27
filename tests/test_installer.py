@@ -357,6 +357,7 @@ def test_full_install_on_macos(tmp_path):
     dest = remote_dir_mac(host)
     assert (dest / "__init__.py").is_file() and (dest / "DarkLive.py").is_file()
     assert (dest / "handlers" / "system.py").is_file()
+    assert (dest / "handlers" / "curves.py").is_file()
     assert not list(dest.rglob("__pycache__")) and not list(dest.rglob("*.pyc"))
 
     # Remote Script config

@@ -87,13 +87,13 @@ SERVER_NAME = "DarkLive"
 
 # Some clients repeat these instructions per tool. Keep details in the resources.
 INSTRUCTIONS = """\
-Ableton Dark MCP controls Ableton Live 12. Start with live_status. Before edits, read live_set_snapshot.
-Use its paths or names. Refresh 0-based indices after structural changes.
-Preview destructive actions and get user confirmation before executing. Check each result.
-Prefer dedicated tools and follow their schemas. For other commands use live_commands then
-live_command_call. Use live_lom_describe for object details.
-Times are beats (notes relative to clip) or bars.beats.sixteenths (positions 1-based, lengths 0-based).
-Workflow: darklive://skill or prompt darklive_workflow. Arrangement and mix: darklive://production.
+Ableton Dark MCP for Live 12. Start with live_status then live_set_snapshot. Refresh indices after edits.
+Preview destructive actions and get user confirmation. Check results.
+Prefer dedicated tools, then live_commands and live_command_call.
+Use beats (notes clip-relative) or bars.beats.sixteenths (positions 1-based, lengths 0-based).
+New MIDI: 1/8 grid, 1/4 sustained, 1/16 as needed. Clean lengths, velocity accents, Groove for swing.
+Use 4-bar phrases, 8–16 for held notes or motion. Preserve explicit timing. Verify both views.
+Guide: darklive://skill or darklive_workflow. Mix: darklive://production.
 """
 
 

@@ -5,7 +5,7 @@ description: Control Ableton Live 12 through the Ableton Dark MCP tools (live_*)
 
 # Working in Ableton Live with Ableton Dark MCP
 
-Ableton Dark MCP gives you 188 `live_*` tools that drive a running Ableton Live 12 through its Live
+Ableton Dark MCP gives you 189 `live_*` tools that drive a running Ableton Live 12 through its Live
 Object Model. Every mutating call is **one undo step** in Live. You cannot hear the result
 directly - you work from notes, parameters, names, level meters (`live_mixer_meters`), the two
 analysis tools (`live_theory_analyze` for MIDI, `live_audio_analyze` for audio - section 4b) and
@@ -17,6 +17,21 @@ effects or mixing, read **`PRODUCTION.md`** next to this file (MCP resource
 transition toolbox, effect chains, harmony/melody rules, density, mix targets and a finishing
 checklist. A track must work as a whole: plan the sections first, make every part serve one
 idea, check theory and sound with the analysis tools.
+
+## Writing editable MIDI
+
+Generated MIDI: prefer 1/8, 1/4 for sustained parts, 1/16 only as needed. Use clean grid lengths,
+shape velocity for accents and use Groove for swing (check live_groove_pool global_amount).
+Follow phrases: usually 4 bars, 8–16 for long notes or continuous motion. Leave no empty clips.
+Verify notes and playback routing in both Session and Arrangement views. Preserve explicit timing.
+Read back pitches, starts, durations and velocities with `live_clip_get_notes`. Check loop
+boundaries and Arrangement placement, including Session overrides. For sustained lines use
+whole beats or multiples where appropriate. Avoid random duration jitter and double swing.
+Never quantize supplied notes or imports unless requested.
+Check the editor separately with `live_view_clip_editor(clip=..., grid="1/8", show=false)`.
+New Session MIDI clips start at 1/8 where supported. Match the grid to actual subdivisions.
+For a 16-character drum row in one 4/4 bar, pass `step="1/16"` or `step_duration=0.25`
+for Euclidean layers. At the eighth-note default those 16 steps fill two bars.
 
 ## 1. Start every session the same way
 
@@ -66,7 +81,7 @@ added or removed. Prefer the `path` fields from the latest summary, or names.
 | Serum 2 / a big VST3 synth | `live_plugin_expose(plugin="Serum 2", parameters=["sound_design"], new_track=true, track_name=...)` (loads it already controllable) |
 | Drum/arp/bass step pattern | `live_clip_write_pattern` (creates the clip) |
 | Chord progression | `live_clip_write_chords("Am7 Fmaj7 C G", voice_leading=true)` - Roman numerals in the song key work too ("i VI III VII") |
-| Arpeggio | `live_clip_write_arp(chords="Am F C G", style="up", rate="1/16")` |
+| Arpeggio | `live_clip_write_arp(chords="Am F C G", style="up", rate="1/8")` |
 | Free notes | `live_clip_add_notes(notes=[["C3",0,1,100], ...], create=true)` |
 | Groove/feel | `live_clip_transform_notes(quantize=..., swing=..., humanize_timing=..., velocity_scale=..., fit_scale=true, transpose_steps=...)`; Groove Pool: `live_groove_pool` + `live_clip_set(groove=...)` |
 | Many mixer changes | `live_mixer_set_many` |
@@ -84,14 +99,14 @@ Tempo, drums and harmony per genre: `PRODUCTION.md` §9.
    before any clip exists).
 2. **Drums** - `live_browser_load("909 Core Kit", category="drum_kit", new_track=true,
    track_name="Drums")`; `live_drumrack_overview(track="Drums")` to see which pads hold what;
-   `live_clip_write_pattern(track="Drums", slot=0, pattern={"kick":"x...x...x...x...",
-   "clap":"....X.......X...", "hat":"..x...x...x...x.", "ohh":"......x.......x."}, repeat=8)`
-   (8 bars of 16ths; check `result.kit` / `warnings` for rows that hit an empty pad).
+   `live_clip_write_pattern(track="Drums", slot=0, step="1/16", pattern={"kick":"x...x...x...x...",
+   "clap":"....X.......X...", "hat":"..x...x...x...x.", "ohh":"......x.......x."}, repeat=4)`
+   (4 bars of 16ths; check `result.kit` / `warnings` for rows that hit an empty pad).
    Samples onto pads: `live_drumrack_set_pad(note="C1", track="Drums", file_path=...)`.
 3. **Bass** - `live_browser_load("Sub Bass", category="instrument", new_track=true,
    track_name="Bass")` (or `live_device_insert("Drift")` on a new MIDI track), then
-   `live_clip_add_notes(track="Bass", slot=0, create=true, notes=[["A1",0,0.75],["A1",1.5,0.5],
-   ["A1",2.5,1], ["F1",4,0.75], ...])` - roots (plus fifths/octaves), rhythmic gaps,
+   `live_clip_add_notes(track="Bass", slot=0, create=true, notes=[["A1",0,0.5],["A1",1.5,0.5],
+   ["A1",2.5,1], ["F1",4,0.5], ...])` - roots (plus fifths/octaves), rhythmic gaps,
    monophonic, below C3. **Browser presets usually load as racks with macros**: shape them with
    `live_rack_macros(track="Bass", values={"Filter": 40})` (read it first); use
    `live_device_set_parameters` on the inner device path only when no macro covers it.
@@ -132,6 +147,10 @@ Tempo, drums and harmony per genre: `PRODUCTION.md` §9.
     plays through the range in real time (poll `action="status"`), then restores the transport.
     It presses *Back to Arrangement* and sets the start marker itself (Live records from the
     start marker, and playing Session clips would block the arrangement).
+    For native bends between existing Arrangement points on Live 12, stop and save first.
+    Inspect `live_automation_bend(track=...)`, preview with target_id and absolute beat starts,
+    obtain approval for the file edit, then confirm with the preview sha256. This writes the
+    saved .als outside Undo. Reopen immediately before further edits or saving.
 11. **Bounce / export** - `live_record_resample(start="1.1.1", bars=8, source="master")` records
     the section onto an audio track in real time (plays through the speakers; tell the user).
     Freeze a track: `live_record_resample(source="Bass", channel="Post FX")`.

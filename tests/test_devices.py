@@ -336,9 +336,9 @@ def test_display_string_errors_are_helpful(bridge, curved):
     assert error["type"] == "bad_args"
 
 
-@pytest.mark.parametrize("static", [False, True])
+@pytest.mark.parametrize("static", [False, True, "preview"])
 @pytest.mark.parametrize("spelling", ["Eb", "D#"])
-def test_key_requires_exact_chromatic_display(bridge, operator, static, spelling):
+def test_key_checks_display_and_auto_tune_alias(bridge, operator, static, spelling):
     base = Live._model.DeviceParameter
     writes = []
 
@@ -349,19 +349,24 @@ def test_key_requires_exact_chromatic_display(bridge, operator, static, spelling
             base.value.fset(self, new)
 
         def str_for_value(self, value, /):
-            x = self._value if static else value
+            x = self._value if static is True else value
+            if static == "preview" and abs(value - self._value) > 1e-6:
+                return "CDEFGAB"[round(value * 6)]
             if abs(x - 3 / 11) < 1e-6:
                 return spelling
             return "CDEFGAB"[round(x * 6)]
 
+    if static == "preview":
+        operator.name = "Auto-Tune Pro"
     param = Key("Key", 0.0, 0.0, 1.0, canonical_parent=operator)
     operator._parameters.append(param)
     writes.clear()
-    call = run if spelling == "Eb" else fail
+    matches = spelling == "Eb" or static == "preview"
+    call = run if matches else fail
     result = call(bridge, "devices.set_parameters", track=0, device=0, values={"Key": "Eb"})
     expected = [3 / 11, 0.0] if static else []
-    if spelling == "Eb":
-        assert result["parameters"][0]["display"] == "Eb"
+    if matches:
+        assert result["parameters"][0]["display"] == spelling
         assert param.value == pytest.approx(3 / 11)
         expected.append(3 / 11)
     else:

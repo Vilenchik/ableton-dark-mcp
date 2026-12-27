@@ -175,6 +175,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
     ) -> Any:
         """Create an empty MIDI clip in a session slot — or an audio clip from a file.
 
+        For generated MIDI use 4-bar phrases (8–16 bars for long notes or continuous motion).
+        Fill the clip and verify notes in both Session and Arrangement views.
+
         Args:
             track: A MIDI track (an audio track when `file_path` is given).
             slot: Scene index or name; omit for the track's first empty slot.

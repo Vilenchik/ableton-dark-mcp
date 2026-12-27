@@ -8,6 +8,10 @@ Remote Script share one version number.
 
 ### Added
 
+- `live_automation_bend` edits existing Arrangement segments in the saved Live 12 set.
+  Stop and save first. Review the preview hash and recovery path before confirming.
+  Reopen immediately after a write. File edits are outside Live Undo.
+
 - `live_serum_patch`: osc A/B/C `type` — `granular`, `sample`, `spectral` and `multisample` besides
   wavetable. `sample` takes a full path anywhere on disk (WAV, FLAC, AIFF, OGG) or a name in Serum's
   Samples folder; multisample takes an `.sfz`. Grain density in grains, Hz or a division, grain
@@ -33,6 +37,11 @@ Remote Script share one version number.
 
 ### Changed
 
+- New Session MIDI clips use an eighth-note editor grid where supported. Pattern,
+  arpeggio and Euclidean generators default to eighths. Pattern and arpeggio gates
+  default to a full step. Specify `step="1/16"`, `rate="1/16"` or `step_duration=0.25`
+  for sixteenth notes and pass a shorter gate for staccato.
+
 - A number outside a parameter's internal range that reads like a displayed value (35 for a macro
   that runs 0..1 and shows 0..100 %) is refused with a hint in `live_automation_*`,
   `live_device_set_parameter(s)` and `live_chain_apply`; it used to be clamped to the maximum. 100
@@ -47,6 +56,9 @@ Remote Script share one version number.
   message. Warp names from Serum's menu work (`"FM (B)"`, `"Tape Sat."`, `"off"`).
 
 ### Fixed
+
+- A lost reply can no longer replay a write. Incoming events share the response deadline.
+- Auto-Tune Pro Key accepts equivalent flat and sharp spellings after display verification.
 
 - `live_audio_analyze`: slow and halftime tracks with dotted hats read as 4/3 of the tempo (116 for
   87 BPM). The tempo now has to fit the whole beat grid from 1/16 to two bars, and the whole file is

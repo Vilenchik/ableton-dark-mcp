@@ -62,7 +62,7 @@ def test_euclid_writes_a_tresillo_into_an_empty_slot(app, song):
     assert not song.tracks[0].clip_slots[2].has_clip
     result = call_tool(app, "live_compose_euclid",
                        {"pulses": 3, "steps": 8, "pitch": 36, "repeat": 2,
-                        "track": "Bass", "slot": 2})
+                        "track": "Bass", "slot": 2, "step_duration": 0.25})
     assert result["layers"] == [{"pattern": "x..x..x.", "name": "tresillo"}]
     assert result["written"]["created"] is True
     starts = [row[1] for row in clip_notes(app, "Bass", 2)]
@@ -76,6 +76,8 @@ def test_euclid_layers_return_notes_without_a_target(app):
     assert [layer["pattern"] for layer in result["layers"]] == [
         "x...x...x...x...", "....x.......x..."]
     assert len(result["notes"]) == 6 and result["notes"][0][0] in ("C1", 38)
+    assert result["length"] == 8
+    assert all(row[2] == 0.5 for row in result["notes"])
     error = call_tool(app, "live_compose_euclid", {"pulses": 9, "steps": 8})
     assert error["type"] == "bad_args"
 

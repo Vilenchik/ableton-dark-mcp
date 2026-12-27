@@ -341,9 +341,16 @@ def test_transform_legato_and_overlaps(bridge, song):
 # write_pattern
 # --------------------------------------------------------------------------
 
+def test_generated_eighth_notes(bridge, song):
+    run(bridge, "notes.write_pattern", track="Drums", slot=0, pattern={"kick": "xx"})
+    notes = live_notes(song.tracks[2].clip_slots[0].clip)
+    assert [(n[1], n[2]) for n in notes if n[0] == 36] == [(0, 0.5), (0.5, 0.5)]
+
+
 def test_write_pattern_into_existing_clip(bridge, song):
     clip = song.tracks[2].clip_slots[0].clip  # Beat: 36, 42, 38, 42 in the first 2 beats
-    result = run(bridge, "notes.write_pattern", track="Drums", slot=0, pattern={
+    clip.view.grid_quantization = 9
+    result = run(bridge, "notes.write_pattern", track="Drums", slot=0, step="1/16", gate=0.9, pattern={
         "kick": "x...x...x...x...",
         "snare": "....X.......X...",
         "F#1": "x.x.x.x.x.x.x.xo",
@@ -351,6 +358,7 @@ def test_write_pattern_into_existing_clip(bridge, song):
     assert result["rows"] == {"kick": 36, "snare": 38, "F#1": 42}
     assert result["removed"] == 4 and result["added"] == 4 + 2 + 9
     assert result["pattern_length"] == 4
+    assert clip.view.grid_quantization == 9
     notes = live_notes(clip)
     kicks = [n for n in notes if n[0] == 36]
     assert [n[1] for n in kicks] == [0.0, 1.0, 2.0, 3.0]
@@ -375,6 +383,7 @@ def test_write_pattern_holds_levels_repeat_swing_and_create(bridge, song):
     assert (48, 4.0, 1.5, 100.0) in notes
     assert clip.length == 8.0
     # swing shifts odd steps
+    assert clip.view.grid_quantization == 7
     swung = run(bridge, "notes.write_pattern", track="Bass", slot=3, pattern={"C2": ".x"},
                 step=0.5, swing=0.5)
     assert live_notes(song.tracks[0].clip_slots[3].clip)[0][1] == 0.75
@@ -385,7 +394,7 @@ def test_write_pattern_extend_and_errors(bridge, song):
     clip = song.tracks[0].clip_slots[0].clip  # 4 beats
     result = run(bridge, "notes.write_pattern", track="Bass", slot=0,
                  pattern={"C1": "x" * 32}, start=0)
-    assert result["extended_to"] == 8 and clip.loop_end == 8.0
+    assert result["extended_to"] == 16 and clip.loop_end == 16.0
     assert fail(bridge, "notes.write_pattern", track="Bass", slot=0,
                 pattern={"C1": "x?x"})["type"] == "bad_args"
     assert fail(bridge, "notes.write_pattern", track="Bass", slot=0,
@@ -715,7 +724,8 @@ def test_tool_patterns_and_chords(mcp):
                                                "pattern": {"kick": "x...|x...", "C#1": "..x."}})
     args = last(fake)["args"]
     assert args["pattern"] == {"kick": "x...|x...", "C#1": "..x."}
-    assert args["track"] == "Drums" and args["step"] == 0.25 and args["create"] is True
+    assert args["track"] == "Drums" and args["step"] == 0.5 and args["create"] is True
+    assert args["gate"] == 1.0
     fake.set_result("notes.write_chords", {"added": 12})
     call_tool(app, "live_clip_write_chords", {"track": "Keys", "slot": 0,
                                               "chords": "Am7 | F | C | G/B",
@@ -923,10 +933,11 @@ def test_get_pitch_names_use_lives_spelling(bridge, song, monkeypatch):
 
 
 def test_write_arp_styles(bridge, song):
-    up = run(bridge, "notes.write_arp", track="Bass", slot=2, chords="Am C", rate="1/8",
+    up = run(bridge, "notes.write_arp", track="Bass", slot=2, chords="Am C",
              duration=2, octaves=1)
     clip = song.tracks[0].clip_slots[2].clip
     first = sorted((n.start_time, n.pitch) for n in clip.get_all_notes_extended())[:4]
+    assert all(n.duration == 0.5 for n in clip.get_all_notes_extended())
     assert first == [(0.0, 69), (0.5, 72), (1.0, 76), (1.5, 69)]
     assert up["chords"][0]["notes"] == ["A3", "C4", "E4"] and up["style"] == "up"
     bass = run(bridge, "notes.write_arp", track="Bass", slot=3, chords="i iv", key="A minor",
@@ -1004,7 +1015,7 @@ def test_new_note_tools_forward(mcp):
                                            "key": "A minor", "style": "updown"})
     args = last(fake)["args"]
     assert args["chords"] == ["i", "VI", "III", "VII"] and args["style"] == "updown"
-    assert args["key"] == "A minor" and args["rate"] == "1/16"
+    assert args["key"] == "A minor" and args["rate"] == "1/8" and args["gate"] == 1.0
     call_tool(app, "live_clip_write_chords", {"track": "Keys", "chords": "I V vi IV",
                                               "key": "G major"})
     assert last(fake)["args"]["key"] == "G major"

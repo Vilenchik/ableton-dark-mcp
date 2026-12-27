@@ -223,7 +223,12 @@ restored exactly.
   an **instrument (Operator) on the track** the copy had no envelopes at all, mixer ones
   included, right away and 2 s later. `live_arrangement_duplicate_clip` / `_move_clip` therefore
   report `envelopes: {source, copied}` and a note when they were lost.
-- **Track automation lanes** (arrangement) cannot be drawn: `live_automation_record` records
+- **Native Arrangement bends** on Live 12.4.6 were verified visually and after saving again.
+  `live_automation_bend` updates the four CurveControl fields on the left FloatEvent in the saved
+  set. Save and stop first. Inspect the lane and preview its changes, obtain permission for the
+  file edit, then confirm with the returned digest and reopen immediately. Saving stale in-memory
+  data overwrites disk edits. The edit is outside Undo and needs existing points.
+- **Track automation lanes** (arrangement) cannot be drawn through LOM: `live_automation_record` records
   them like a person — Arrangement Record + Automation Arm, `begin_gesture` / value /
   `end_gesture` on every ~100 ms tick while the song plays through the range, state restored
   afterwards (any track incl. returns and the master; "tempo" = Song Tempo).

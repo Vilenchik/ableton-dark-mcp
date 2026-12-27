@@ -82,6 +82,32 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
     """Register the automation tools."""
 
     @mcp.tool()
+    def live_automation_bend(track: int, target_id: int | None = None,
+                             segment_starts: list[float] | None = None, bend: float = 0.75,
+                             confirm: bool = False, sha256: str | None = None) -> Any:
+        """Bend existing Arrangement automation in the saved Live 12 .als on disk.
+
+        Save and stop first. This edits the current file outside Live's undo history.
+        A verified .bak protects the previous disk state. Unsaved changes are invisible.
+        Ask permission for that file edit. Reopen immediately after writing or Live's
+        next save will overwrite the curves. No playback and no new breakpoints.
+
+        Args:
+            track: Zero-based index in the saved Tracks list, excluding Main.
+            target_id: Omit to inspect continuous lanes. Use the returned PointeeId.
+            segment_starts: Existing segment starts in absolute beats (0 = first bar). Up to 512.
+            bend: -1..1. Positive starts slowly, negative starts quickly, zero straightens.
+            confirm: Preview first. Set true only with approval and the preview hash.
+            sha256: Digest from the exact segment preview, bound to file and changes.
+
+        Returns:
+            Lanes or affected segments, file, sha256 and written flag. Reopen if written.
+        """
+        return bridge_call(bridge, "automation.bend",
+                           drop_none(track=track, target_id=target_id, segment_starts=segment_starts, bend=bend,
+                                     confirm=confirm, sha256=sha256))
+
+    @mcp.tool()
     def live_automation_overview(track: Ref, include_empty: bool = False) -> Any:
         """Everything automation-related on one track in one call: which clips have envelopes
         for which parameters, which parameters are automated/overridden, and whether Live's
