@@ -843,7 +843,7 @@ def plugin_racks_expose(ctx, track=None, plugin=None, parameters=None, macros=No
 @command("plugin_racks.presets", doc="Preset files of a plug-in on disk (to pick a starting sound)")
 def plugin_racks_presets(ctx, plugin, filter=None, offset=0, limit=50, plugin_format=None,
                          embeddable_only=False):
-    """List a plug-in's preset files so Claude can pick a starting sound by name.
+    """List a plug-in's preset files so the client can pick a starting sound by name.
 
     Looks in the plug-in's own folders (Serum 2: ~/Documents/Xfer/Serum 2 Presets,
     /Library/Audio/Presets/Xfer Records/Serum 2 Presets/Presets; Windows:

@@ -1,4 +1,4 @@
-"""Build a DarkLive plug-in map from a rack saved after a manual Configure.
+"""Build an Ableton Dark MCP plug-in map from a rack saved after a manual Configure.
 
 For VST3 plug-ins whose ParameterIds cannot be probed (hashed or sparse ids: RC-20, ShaperBox 3):
 1. In Live: Configure the plug-in, touch every wanted control, Group it (Audio Effect Rack), save the rack.

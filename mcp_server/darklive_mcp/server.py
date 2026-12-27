@@ -1,4 +1,4 @@
-"""Builds the DarkLive MCP application.
+"""Builds the Ableton Dark MCP application.
 
 `create_app(bridge)` returns a FastMCP server named "DarkLive" with every tool module in
 :mod:`darklive_mcp.tools` registered. Modules are discovered with :mod:`pkgutil`, so adding a
@@ -9,7 +9,7 @@ Every tool module must expose::
     def register(mcp, bridge) -> None:
         @mcp.tool()
         def live_something(...) -> Any:
-            \"\"\"Docstring Claude reads.\"\"\"
+            \"\"\"Tool description shown to MCP clients.\"\"\"
             return bridge_call(bridge, "namespace.command", {...})
 
 `mcp` is the FastMCP instance, `bridge` the shared :class:`~darklive_mcp.client.BridgeClient`.
@@ -33,8 +33,8 @@ number per line). :func:`register_tool_modules` therefore hands each module a re
 (:func:`compact_result`); strings and content objects pass through unchanged. The function object
 the module keeps is the original, so modules can still call their own tools directly.
 
-Skill text: the production workflow in ``.claude/skills/darklive/SKILL.md`` is also served to
-clients without the skill (Claude Desktop without the uploaded zip) as the MCP resource
+Skill text: the production workflow in ``skills/darklive/SKILL.md`` is also served to
+clients without the skill as the MCP resource
 ``darklive://skill`` and the prompt ``darklive_workflow`` (:func:`register_skill`); its
 musical companion ``PRODUCTION.md`` as ``darklive://production``.
 
@@ -87,7 +87,7 @@ SERVER_NAME = "DarkLive"
 
 # Some clients repeat these instructions per tool. Keep details in the resources.
 INSTRUCTIONS = """\
-DarkLive controls Ableton Live 12. Start with live_status. Before edits, read live_set_snapshot.
+Ableton Dark MCP controls Ableton Live 12. Start with live_status. Before edits, read live_set_snapshot.
 Use its paths or names. Refresh 0-based indices after structural changes.
 Preview destructive actions and get user confirmation before executing. Check each result.
 Prefer dedicated tools and follow their schemas. For other commands use live_commands then
@@ -96,17 +96,17 @@ Times are beats (notes relative to clip) or bars.beats.sixteenths (positions 1-b
 Workflow: darklive://skill or prompt darklive_workflow. Arrangement and mix: darklive://production.
 """
 
-#: The Claude skill with the production workflow (the MCP server is installed editable from the
-#: repo, so the file sits three levels above this module).
-SKILL_PATH = Path(__file__).resolve().parents[2] / ".claude" / "skills" / "darklive" / "SKILL.md"
+
+#: Shared production workflow in an editable checkout.
+SKILL_PATH = Path(__file__).resolve().parents[2] / "skills" / "darklive" / "SKILL.md"
 SKILL_URI = "darklive://skill"
 #: The musical companion of the skill (song structure, build-ups, effects, mixing).
 PRODUCTION_PATH = SKILL_PATH.with_name("PRODUCTION.md")
 PRODUCTION_URI = "darklive://production"
 
-_SKILL_FALLBACK = """# DarkLive workflow
+_SKILL_FALLBACK = """# Ableton Dark MCP workflow
 
-The full workflow file (.claude/skills/darklive/SKILL.md) is not installed next to this MCP
+The full workflow file (skills/darklive/SKILL.md) is not installed next to this MCP
 server. Work from the server instructions: start with `live_status`, read the set with
 `live_set_snapshot`, prefer the curated `live_*` tools, use `live_commands()` and
 `live_command_call` for commands without a tool, and check each result before the next step.
@@ -114,7 +114,7 @@ server. Work from the server instructions: start with `live_status`, read the se
 
 
 def skill_text(path: Path | None = None) -> str:
-    """The text of the DarkLive skill (SKILL.md), or a short fallback when it is missing.
+    """The text of the Ableton Dark MCP skill (SKILL.md), or a short fallback when it is missing.
 
     Args:
         path: The file to read; defaults to :data:`SKILL_PATH`.
@@ -145,13 +145,13 @@ def register_skill(mcp: Any, path: Path | None = None) -> bool:
     """
     try:
         @mcp.resource(SKILL_URI, name="darklive_skill", mime_type="text/markdown",
-                      description="DarkLive production workflow for Claude (SKILL.md): "
+                      description="Ableton Dark MCP production workflow (SKILL.md): "
                                   "beat, bass, chords, mix, arrangement, plug-ins, Splice")
         def darklive_skill() -> str:
             return skill_text(path)
 
         @mcp.prompt(name="darklive_workflow",
-                    description="Load the DarkLive production workflow (how to build and "
+                    description="Load the Ableton Dark MCP production workflow (how to build and "
                                 "mix a track in Ableton Live with the live_* tools)")
         def darklive_workflow() -> str:
             return skill_text(path)
@@ -159,14 +159,14 @@ def register_skill(mcp: Any, path: Path | None = None) -> bool:
         production = (path.with_name("PRODUCTION.md") if path else PRODUCTION_PATH)
 
         @mcp.resource(PRODUCTION_URI, name="darklive_production", mime_type="text/markdown",
-                      description="DarkLive production guide (PRODUCTION.md): song structure, "
+                      description="Ableton Dark MCP production guide (PRODUCTION.md): song structure, "
                                   "energy, build-ups, drops, transitions, effect chains, "
                                   "harmony, mixing targets, genre cheat sheet")
         def darklive_production() -> str:
             return skill_text(production)
 
         @mcp.prompt(name="darklive_production",
-                    description="Load the DarkLive production guide (how a track is built: "
+                    description="Load the Ableton Dark MCP production guide (how a track is built: "
                                 "sections, build-ups, transitions, effects, mix)")
         def darklive_production_prompt() -> str:
             return skill_text(production)
@@ -490,7 +490,7 @@ def enforce_declared_arguments(mcp: Any) -> int:
 
 def create_app(bridge: BridgeClient | None = None, config: dict[str, Any] | None = None,
                toolsets: str | Iterable[str] | None = None) -> Any:
-    """Create the DarkLive FastMCP application with the tool modules registered.
+    """Create the Ableton Dark MCP FastMCP application with the tool modules registered.
 
     Args:
         bridge: The bridge client to use. When omitted, one is built from `config` (or from the
@@ -541,6 +541,6 @@ def create_app(bridge: BridgeClient | None = None, config: dict[str, Any] | None
         mcp.hidden_tool_modules = hidden  # type: ignore[attr-defined]
     except Exception:  # pragma: no cover - a future FastMCP could forbid attributes
         log.debug("could not attach bridge to the MCP app")
-    log.info("DarkLive MCP ready (%d tool modules, %d strict tools: %s%s)", len(modules), strict,
+    log.info("Ableton Dark MCP ready (%d tool modules, %d strict tools: %s%s)", len(modules), strict,
              ", ".join(modules), f"; hidden: {', '.join(hidden)}" if hidden else "")
     return mcp

@@ -198,7 +198,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
     ) -> Any:
         """List a plug-in's parameters, paged: the ones Live exposes (default) or all of them.
 
-        Live only exposes (lets Claude read, set and automate) the plug-in parameters in the
+        Live only allows reading, setting and automating the plug-in parameters in the
         device's **Configure** list. Small plug-ins get theirs automatically (Apple AUNBandEQ:
         all 41); big ones start with NONE — Serum 2 (VST3 and AU) exposes 0 of its ~2600
         parameters (541 synth parameters plus 2082 "CCn Chan m" MIDI proxies) right after

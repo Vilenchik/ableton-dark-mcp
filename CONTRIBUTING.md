@@ -1,12 +1,12 @@
-# Contributing to DarkLive
+# Contributing to Ableton Dark MCP
 
 Bug reports, Live-version findings and pull requests are welcome.
 
 ## Set up
 
 ```bash
-git clone https://github.com/Vilenchik/ableton-mcp-darklive.git DarkLive
-cd DarkLive
+git clone https://github.com/Vilenchik/ableton-dark-mcp.git
+cd ableton-dark-mcp
 uv venv -p 3.11 .venv
 uv pip install -p .venv -e "./mcp_server[dev,audio]"
 ```

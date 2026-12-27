@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DarkLive installer wrapper for macOS (and Linux, for an MCP-only machine).
+# Ableton Dark MCP installer wrapper for macOS (and Linux, for an MCP-only machine).
 #
 # Finds a suitable Python 3 (3.10+ preferred, 3.9 is enough for the installer itself -- it looks
 # for a 3.10+ interpreter for the MCP server on its own) and runs installers/install.py with every
@@ -62,7 +62,7 @@ fi
 
 if [ -z "$PYTHON" ]; then
     cat >&2 <<'MSG'
-DarkLive needs Python 3 (3.10 or newer recommended) and none was found.
+Ableton Dark MCP needs Python 3 (3.10 or newer recommended) and none was found.
 
 Install one of:
   - https://www.python.org/downloads/macos/   (official installer)

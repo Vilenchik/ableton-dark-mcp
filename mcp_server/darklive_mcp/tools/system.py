@@ -1,6 +1,6 @@
 """System tools: connection status, connecting/switching, LAN discovery, command catalogue, log.
 
-These are the tools Claude reaches for first (`live_status`) and when something is wrong
+These are the tools the client reaches for first (`live_status`) and when something is wrong
 (`live_discover`, `live_connect`, `live_commands`).
 """
 
@@ -116,7 +116,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             - `settings_from` shows where host/port/token/toolsets came from
               (cli/env/file/default).
             - `mcp_host.version` is this MCP server's version and `bridge_version` the Remote
-              Script's (two separate numbers). When Claude and Live run on two machines, both
+              Script's (two separate numbers). When the MCP server and Live run on two machines, both
               machines should report the same pair (same DarkLive checkout/bundle on both).
               When the two differ, `version_warning` says so: tell the user to re-run the
               installer and restart Live and the AI app.
@@ -206,7 +206,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
                 when you reconnect to the *same* host:port, or the token saved for exactly this
                 host:port in `~/.darklive/config.json`. Pass `""` to connect without a token.
             persist: Also write host/port/token to `~/.darklive/config.json` so the next
-                Claude session connects here automatically (the token is saved for this
+                MCP session connects here automatically (the token is saved for this
                 host:port only; tokens of other endpoints stay stored under their own endpoint).
 
         Returns:
@@ -289,9 +289,9 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             - `needs_token: true` means you must supply the token from the Remote Script's
               `config.json` (Live's User Library -> Remote Scripts -> DarkLive).
             - Never raises: a blocked port shows up in `notes`.
-            - Heard nothing: on Windows the firewall of the Claude machine may drop the beacons
+            - Heard nothing: on Windows the firewall of the machine running Ableton Dark MCP may drop the beacons
               (`notes` has the `New-NetFirewallRule` line to allow UDP 9889); on macOS 15+ the
-              app running Claude needs Local Network access (System Settings > Privacy &
+              app launching Ableton Dark MCP needs Local Network access (System Settings > Privacy &
               Security > Local Network), and the Live machine must have the beacon on
               (installed with `--network`).
         """

@@ -11,7 +11,7 @@ import install  # noqa: E402
 
 @pytest.fixture
 def package(tmp_path, monkeypatch):
-    skills = tmp_path / "bundle" / ".claude" / "skills"
+    skills = tmp_path / "bundle" / "skills"
     monkeypatch.setattr(install, "SKILL_SOURCE", skills / "darklive")
     source = skills / "dark-electronics"
     (source / "assets").mkdir(parents=True)

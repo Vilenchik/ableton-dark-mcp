@@ -78,7 +78,7 @@ CONFIGURE_STEPS = (
     "needs no click): in Live, click the Configure button (wrench/'Configure' in the plug-in device's title "
     "bar) — it lights up.",
     "In the plug-in window (open it with the wrench/spanner icon, or plugins.set "
-    "editor_open=true), move every control you want Claude to control; each one touched "
+    "editor_open=true), move every control you want to expose; each one touched "
     "is added to the device (up to 128).",
     "Click Configure again to leave Configure mode.",
     "To keep the list: save the set, or save the device as a Live preset (device title "

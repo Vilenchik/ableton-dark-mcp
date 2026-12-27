@@ -1,14 +1,23 @@
-# Installing DarkLive
+# Installing Ableton Dark MCP
 
-DarkLive has two halves: the **Remote Script** that Live loads (on the computer that runs Live)
-and the **MCP server** that Claude starts (on the computer that runs Claude). On a single computer
-the installer sets up both; for two computers see [LAN pairing](#two-computers-lan-pairing).
+Any MCP client that supports **stdio** can control Ableton Live through Ableton Dark MCP. The client
+starts `darklive-mcp` locally. The server talks to the Remote Script in Live on the same
+computer or [over the LAN](#two-computers-lan-pairing).
+
+For compatibility, the Control Surface is still named **DarkLive**, the executable is
+`darklive-mcp`, and the client entry is `darklive`. Existing config paths stay the same.
+
+- **Manual registration** — use `--client generic` as shown below, then
+  [add the executable to your client](#other-mcp-clients). This skips Claude registration,
+  the Claude Code skill copy and the Claude Desktop skill zip.
+- **Automatic Claude setup** — omit `--client generic` for the existing default. The installer
+  configures Claude Desktop and Claude Code where available and prepares the Claude skill.
 
 - [What you need](#what-you-need)
 - [macOS](#macos) · [Windows](#windows)
 - [What the installer does](#what-the-installer-does) · [All flags](#installer-flags)
-- [Claude Desktop](#claude-desktop) · [Claude Code](#claude-code) · [The skill](#the-darklive-skill) · [Fewer tools](#fewer-tools-toolsets) · [Splice](#splice)
-- [Two computers (LAN pairing)](#two-computers-lan-pairing) · [Getting DarkLive onto the other computer](#getting-darklive-onto-the-other-computer) · [Firewall](#firewall) · [macOS Local Network](#macos-local-network-permission)
+- [Manual stdio setup](#other-mcp-clients) · [Claude Desktop](#claude-desktop) · [Claude Code](#claude-code) · [The skill](#the-darklive-skill) · [Fewer tools](#fewer-tools-toolsets) · [Splice](#splice)
+- [Two computers (LAN pairing)](#two-computers-lan-pairing) · [Getting Ableton Dark MCP onto the other computer](#getting-ableton-dark-mcp-onto-the-other-computer) · [Firewall](#firewall) · [macOS Local Network](#macos-local-network-permission)
 - [Verify](#verify) · [Update](#update) · [Uninstall](#uninstall) · [Manual install](#manual-install-without-the-installer)
 
 ## What you need
@@ -17,9 +26,9 @@ the installer sets up both; for two computers see [LAN pairing](#two-computers-l
 |---|---|---|
 | Ableton Live 12 (Suite, Standard, Intro, Lite) | the Live machine | Verified on 12.4.5 and 12.4.6. `live_device_insert` needs 12.3+. |
 | Python 3.10+ | the MCP server | The installer runs on 3.9+ and searches PATH, the `py` launcher and the usual install folders for a 3.10+ interpreter. `--uv` lets uv download one. |
-| Claude Desktop and/or Claude Code | the Claude machine | Claude Code's `claude` CLI must be on PATH for automatic registration (otherwise the installer prints the command). |
+| Any stdio MCP client | the client machine | Claude Code's `claude` CLI must be on PATH for automatic registration (otherwise the installer prints the command). |
 | Node.js (`npx`) | optional | Only for Splice inside Claude Desktop's JSON config (the alternative is a custom connector, no Node needed). |
-| git | optional | To clone and later `git pull`; a ZIP made with `installers/bundle.py` works too ([other computer](#getting-darklive-onto-the-other-computer)). |
+| git | optional | To clone and later `git pull`; a ZIP made with `installers/bundle.py` works too ([other computer](#getting-ableton-dark-mcp-onto-the-other-computer)). |
 
 Live's embedded Python runs the Remote Script — nothing to install inside Live.
 
@@ -31,17 +40,16 @@ Live's embedded Python runs the Remote Script — nothing to install inside Live
 
    ```bash
    cd ~/Code                                   # anywhere you like; keep the folder (editable install)
-   git clone <repository-url> DarkLive       # or unzip a bundle (installers/bundle.py)
+   git clone https://github.com/Vilenchik/ableton-dark-mcp.git DarkLive       # or unzip a bundle (installers/bundle.py)
    cd DarkLive
-   ./installers/install.sh --dry-run           # optional: see what will happen
-   ./installers/install.sh
+   ./installers/install.sh --client generic --dry-run           # optional: see what will happen
+   ./installers/install.sh --client generic
    ```
 
 3. Start (or restart) Live → **Live → Settings/Preferences → Link, Tempo & MIDI → Control Surface**
    → pick **DarkLive** in a free slot, Input **None**, Output **None**. The status bar shows
    `DarkLive … ready on port 9879`.
-4. Quit Claude Desktop completely (menu bar → Quit) and reopen it, or start a new Claude Code
-   session.
+4. [Register the stdio command](#other-mcp-clients) and restart your client.
 
 The Remote Script goes to `~/Music/Ableton/User Library/Remote Scripts/DarkLive` — or to the
 User Library you chose in Live (the installer reads it from
@@ -55,16 +63,16 @@ User Library you chose in Live (the installer reads it from
 
    ```powershell
    cd $HOME\Code
-   git clone <repository-url> DarkLive       # or unzip a bundle (installers/bundle.py)
+   git clone https://github.com/Vilenchik/ableton-dark-mcp.git DarkLive       # or unzip a bundle (installers/bundle.py)
    cd DarkLive
-   powershell -ExecutionPolicy Bypass -File installers\install.ps1 --dry-run
-   powershell -ExecutionPolicy Bypass -File installers\install.ps1
+   powershell -ExecutionPolicy Bypass -File installers\install.ps1 --client generic --dry-run
+   powershell -ExecutionPolicy Bypass -File installers\install.ps1 --client generic
    ```
 
    (`py installers\install.py` works too; the `.ps1` just finds Python for you.)
 3. Start (or restart) Live → **Options → Preferences → Link, Tempo & MIDI → Control Surface →
    DarkLive**, Input/Output **None**.
-4. Quit Claude Desktop from the tray icon (closing the window is not enough) and reopen it.
+4. [Register the stdio command](#other-mcp-clients) and restart your client.
 
 The Remote Script goes to `%USERPROFILE%\Documents\Ableton\User Library\Remote Scripts\DarkLive`,
 the OneDrive-redirected `Documents` folder when that is where Live's User Library lives, or the
@@ -72,8 +80,8 @@ location recorded in `%APPDATA%\Ableton\Live 12.x.x\Preferences\Library.cfg`.
 
 ## What the installer does
 
-Every step is idempotent; re-running updates in place and keeps your token **and every setting
-you do not pass again**: LAN mode, port, `allow_eval`, beacon and the host the MCP server talks to
+Use the same client option on each run. The installer keeps your token and connection settings
+unless you override them, including LAN mode, port, `allow_eval`, beacon and the host the MCP server talks to
 (a `--pair` host or one saved by `live_connect(..., persist=true)`). The *Settings* step prints
 the effective values and which ones were "kept from the previous install".
 
@@ -105,22 +113,23 @@ the effective values and which ones were "kept from the previous install".
    `~/.darklive/venv/bin/darklive-mcp` (Windows: `…\venv\Scripts\darklive-mcp.exe`).
    A venv made with `--uv` gets pip too (`uv venv --seed`), and later runs use uv again when it is
    on PATH. The installer only ever deletes and recreates a venv it created itself.
-6. **Registers it with Claude** (see below) — merging, never overwriting other servers, with a
+6. **Default only** — registers the server with Claude (see below) — merging, never overwriting other servers, with a
    `*.darklive-backup` of the previous file.
-7. **Installs the skill** — the production workflow in `.claude/skills/darklive` — for Claude
+7. **Default only** — installs the workflow from `skills/darklive` — for Claude
    Code in `~/.claude/skills/darklive` and as `~/.darklive/darklive-skill.zip` for Claude
    Desktop ([details](#the-darklive-skill)).
 8. **Records what it did** in `~/.darklive/install.json` (used by the uninstaller) and prints a
-   checklist including the token.
+   checklist. Use `--show-token` to see the full pairing token.
 
 ## Installer flags
 
 | Flag | Meaning |
 |---|---|
+| `--client generic` | Install for manual stdio setup. Skip Claude registration and Claude skill installation. Omit for automatic Claude setup (`--client claude`). |
 | `--dry-run` | Print every action (copies, writes, commands), write nothing. |
 | `--network` / `--no-network` | LAN mode: the Remote Script listens on `0.0.0.0`; beacon on; token enforced. `--no-network` goes back to `127.0.0.1`. Default: keep the installed setting (first install: off). |
 | `--local` | Everything on this machine only: `--no-network` **and** the MCP server back to `127.0.0.1` (undoes `--network` and `--pair`). |
-| `--pair HOST` | Claude on this machine controls Live on `HOST` (needs `--token`). Kept on later runs. |
+| `--pair HOST` | The local MCP server controls Live on `HOST` (needs `--token`). Kept on later runs. |
 | `--port N` | TCP port, used on both sides (default: keep the installed one, else 9879). |
 | `--token T` / `--new-token` | Use this token / rotate to a new random one (default: keep the installed one). |
 | `--name NAME` | Machine name shown by `live_discover` (default: host name). |
@@ -131,8 +140,8 @@ the effective values and which ones were "kept from the previous install".
 | `--no-mcp` | Skip the MCP server and Claude registration (a Live-only computer). |
 | `--no-desktop` / `--desktop-config PATH` | Skip Claude Desktop / use this `claude_desktop_config.json`. |
 | `--no-claude-code` | Skip `claude mcp add`. |
-| `--splice` / `--no-splice` | Register Splice's MCP too (default on). |
-| `--skill` / `--no-skill` | Install the DarkLive skill for Claude Code and build the Claude Desktop zip (default on). |
+| `--splice` / `--no-splice` | Register Splice with Claude during automatic setup (default on). |
+| `--skill` / `--no-skill` | Install the DarkLive skill for Claude Code and build the Claude Desktop zip during automatic setup (default on). |
 | `--python PATH` | Python 3.10+ for the MCP server's venv. |
 | `--uv` | Create the venv and install with uv (uv can download Python). Later runs reuse uv when it is on PATH. |
 | `--venv-dir DIR` / `--no-venv` | Other venv location / pip install into `--python` directly. |
@@ -143,7 +152,7 @@ uninstaller instead.
 
 ## Claude Desktop
 
-The installer adds this to `claude_desktop_config.json`
+With automatic Claude setup, the installer adds this to `claude_desktop_config.json`
 (macOS `~/Library/Application Support/Claude/`, Windows `%APPDATA%\Claude\` and, for the Microsoft
 Store version, `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude\`):
 
@@ -173,14 +182,16 @@ claude mcp add --scope user darklive -- /Users/you/.darklive/venv/bin/darklive-m
 claude mcp list            # darklive should show "connected" while Live runs
 ```
 
-The installer runs exactly this (after removing an older `darklive` entry) when `claude` is on
+With automatic Claude setup, the installer runs this (after removing an older `darklive` entry) when `claude` is on
 PATH, otherwise it prints the command. Windows: use the `…\venv\Scripts\darklive-mcp.exe` path
 in quotes. Inside a Claude Code session, `/mcp` shows the server state.
 
 ## Other MCP clients
 
-The installer configures Claude only. Any other MCP client starts the installed server as a
-local (stdio) command, with no arguments — it reads the token from `~/.darklive/config.json`:
+With `--client generic`, the installer prints the server command. Register `darklive` in your MCP client as a **stdio** server.
+Use the absolute path to the executable below, expanding the home directory and quoting
+paths with spaces in a shell. No arguments are required. The server reads its token from
+`~/.darklive/config.json`. Even for LAN pairing, run this command on the client machine.
 
 - macOS: `~/.darklive/venv/bin/darklive-mcp`
 - Windows: `%USERPROFILE%\.darklive\venv\Scripts\darklive-mcp.exe`
@@ -198,14 +209,14 @@ local (stdio) command, with no arguments — it reads the token from `~/.darkliv
 { "mcpServers": { "darklive": { "command": "<command>" } } }
 ```
 
-The workflow guide Claude gets as a skill is served to every client as the MCP resources
-`darklive://skill` and `darklive://production`. Other clients are not tested.
+Clients with MCP resource support can read `darklive://skill` and `darklive://production`
+without a local skill installation. The setup examples above are not all tested.
 
 ## The DarkLive skill
 
-`.claude/skills/darklive/SKILL.md` teaches Claude the production workflow (session start,
+[SKILL.md](../skills/darklive/SKILL.md) describes the production workflow (session start,
 conventions, composite tools, recipes for beats/bass/chords/arrangement, what Live's API cannot
-do). The installer deploys it for both clients:
+do). The default installer prepares two Claude integrations:
 
 - **Claude Code**: copied to `~/.claude/skills/darklive/` (Windows
   `%USERPROFILE%\.claude\skills\darklive\`; `$CLAUDE_CONFIG_DIR/skills/` when you set that), so
@@ -241,6 +252,9 @@ loaded; commands of hidden modules still run through `live_command_call`, and `l
 
 ## Splice
 
+Splice is a separate, optional MCP server. If your client supports remote HTTP servers,
+add `https://mcp.splice.com/mcp` and sign in. The default Claude setup uses these options.
+
 - **Claude Code**: `claude mcp add --transport http --scope user splice https://mcp.splice.com/mcp`,
   then `/mcp` → `splice` → sign in with your Splice account.
 - **Claude Desktop**: the installer adds `"splice": {"command": "npx", "args": ["-y", "mcp-remote",
@@ -250,45 +264,45 @@ loaded; commands of hidden modules still run through `live_command_call`, and `l
 - Searching is free; downloading needs a paid Splice plan (100 downloads per 24 h via MCP).
   Splice's MCP saves a download where you choose (the Splice desktop app is not needed). Pass the
   reported path(s) to `live_splice_import_downloaded(files=[...])`; when Live runs on another
-  computer DarkLive sends the files over into `<User Library>/Samples/DarkLive` on the Live
+  computer the MCP server sends the files over into `<User Library>/Samples/DarkLive` on the Live
   machine. Without files it searches the Splice folder, Live's own Splice folder, that inbox,
-  Downloads and Desktop of the Live machine. Ask Claude for `live_splice_setup_info` to see the
+  Downloads and Desktop of the Live machine. Ask your client for `live_splice_setup_info` to see the
   detected folders.
 
 ## Two computers (LAN pairing)
 
-Example: Live on the Windows PC `192.168.1.20`, Claude on the Mac.
+Example: Live on the Windows PC `192.168.1.20`, the MCP client on the Mac.
 
 1. **On the Live computer** (Windows):
 
    ```powershell
-   powershell -ExecutionPolicy Bypass -File installers\install.ps1 --network
+   powershell -ExecutionPolicy Bypass -File installers\install.ps1 --client generic --network
    ```
 
    The checklist prints the PC's IP and the pairing command (the token itself is in
    `config.json`; add `--show-token` to print it in full). Allow the firewall
    prompt for Live (incoming TCP 9879, see [Firewall](#firewall)). Restart Live so the new config
    is loaded.
-2. **On the Claude computer** (Mac):
+2. **On the client computer** (Mac):
 
    ```bash
-   ./installers/install.sh --pair 192.168.1.20 --token <token from step 1>
+   ./installers/install.sh --client generic --pair 192.168.1.20 --token <token from step 1>
    ```
 
-   On a Mac with macOS 15+, allow Claude (or your terminal, for Claude Code) under Privacy &
+   On a Mac with macOS 15+, allow your MCP client or its terminal under Privacy &
    Security → Local Network ([details](#macos-local-network-permission)).
-3. Ask Claude for `live_status`. It should report `connected: true` and the PC's Live version.
+3. [Register the server](#other-mcp-clients) on the Mac. Ask your client for `live_status`. It should report `connected: true` and the PC's Live version.
 
-Both machines can run Live *and* Claude; install with `--network` on both using the same
+Both machines can run Live *and* an MCP client; install with `--client generic --network` on both using the same
 `--token`, and switch at runtime with `live_discover` + `live_connect(host, port, token,
 persist=true)`. Details: [NETWORK.md](NETWORK.md).
 
 Re-running the installer on either machine (for an update) keeps LAN mode and the paired host;
 `--local` makes a machine standalone again.
 
-## Getting DarkLive onto the other computer
+## Getting Ableton Dark MCP onto the other computer
 
-The installer runs from a DarkLive folder on **each** computer, and the MCP server is installed
+The installer runs from a local checkout or extracted bundle on **each** computer, and the MCP server is installed
 *editable* from that folder — so it must stay where it is.
 
 - **With git** (the repository has a remote you can reach from both computers): `git clone` on
@@ -308,7 +322,7 @@ The installer runs from a DarkLive folder on **each** computer, and the MCP serv
   again, unzip over the old folder on the other one and re-run the installer (token and settings
   are kept). `live_status` shows both versions: the Remote Script's (`bridge_version`) and the
   MCP server's (`mcp_host.version`, also `darklive-mcp --version`).
-- **Moved or deleted the folder?** Claude's DarkLive stops starting (the editable install
+- **Moved or deleted the folder?** The MCP server fails to start (the editable install
   points at the old place). Re-run the installer from the new folder — it re-links everything
   and says where the previous install came from.
 
@@ -318,8 +332,8 @@ Each machine needs a different **incoming** rule:
 
 | Machine | Allow incoming | For |
 |---|---|---|
-| The **Live** machine (LAN mode) | TCP 9879, for Ableton Live | Claude's commands. The discovery beacon Live sends is *outgoing* — no UDP rule here. |
-| The **Claude** machine | UDP 9889, for the MCP server's Python | `live_discover` only. Without it, connect by IP with `live_connect`. |
+| The **Live** machine (LAN mode) | TCP 9879, for Ableton Live | Commands from darklive-mcp. The discovery beacon Live sends is *outgoing* — no UDP rule here. |
+| The **client** machine | UDP 9889, for the MCP server's Python | `live_discover` only. Without it, connect by IP with `live_connect`. |
 
 - **Windows Defender Firewall, Live machine**: the first time Live listens on `0.0.0.0` Windows
   asks whether *Ableton Live* may communicate — allow **Private networks** (not Public). Missed
@@ -329,7 +343,7 @@ Each machine needs a different **incoming** rule:
   New-NetFirewallRule -DisplayName "DarkLive TCP 9879" -Direction Inbound -Protocol TCP -LocalPort 9879 -Action Allow -Profile Private
   ```
 
-- **Windows Defender Firewall, Claude machine** (Claude on the PC, Live on the Mac) — for
+- **Windows Defender Firewall, client machine** (client on the PC, Live on the Mac) — for
   `live_discover`:
 
   ```powershell
@@ -339,21 +353,21 @@ Each machine needs a different **incoming** rule:
   On both: make sure the Wi-Fi/Ethernet network is set to *Private* (Settings → Network &
   internet → your network → Network profile type).
 - **macOS firewall** (System Settings → Network → Firewall): on the Live Mac, allow incoming
-  connections for **Live** when asked, or add Ableton Live under *Options…*. On a Claude Mac with
+  connections for **Live** when asked, or add Ableton Live under *Options…*. On a Mac running the client with
   "Block all incoming connections" enabled, discovery beacons cannot arrive — use `live_connect`
   with the IP instead of `live_discover`.
 - Localhost mode (the default) needs no firewall changes.
 
 The installer prints the matching advice for the machine it runs on (`--network`: the Live
-machine; `--pair`: the Claude machine).
+machine; `--pair`: the client machine).
 
 ## macOS Local Network permission
 
 macOS 15 (Sequoia) and later also ask per app for **Local Network** access (System Settings →
 Privacy & Security → Local Network):
 
-- On a Mac that **runs Claude** against Live on another computer, allow **Claude** (Claude
-  Desktop) or the terminal app that runs Claude Code (Terminal, iTerm, VS Code …). Without it,
+- On a Mac that **runs the MCP client** against Live on another computer, allow the client
+  (e.g. Claude Desktop) or the terminal running it (Terminal, iTerm, VS Code …). Without it,
   `live_status` fails with **"No route to host"** and `live_discover` hears nothing.
 - On a Mac that **runs Live in LAN mode**, allow **Ableton Live** so its discovery beacon can go
   out.
@@ -363,7 +377,7 @@ restart it. Everything on one Mac (localhost mode) needs no permission.
 
 ## Verify
 
-- In Claude: *"run live_status"* → `connected: true`, Live version and edition.
+- In your MCP client: *"run live_status"* → `connected: true`, Live version and edition.
 - From a terminal: `python tests/integration_check.py` (add `--host/--token` for another machine,
   `--read-only` to change nothing). It creates a temporary track, writes notes, loads an
   instrument, sets a parameter, fires and stops the clip, and deletes the track again — printing
@@ -374,22 +388,24 @@ restart it. Everything on one Mac (localhost mode) needs no permission.
 
 ## Update
 
+Quit clients using `darklive-mcp` before updating. Repeat `--client generic` for manual setup.
+For automatic Claude setup, omit it.
+
 ```bash
 git pull                         # or unzip a new bundle over the folder (see above)
-./installers/install.sh          # Windows: installers\install.ps1
+./installers/install.sh --client generic
+# Windows: installers\install.ps1 --client generic
 ```
 
-No flags needed: the token, LAN mode, port, `allow_eval`, beacon and paired host are kept (the
-*Settings* step lists them). On Windows quit Claude Desktop first (tray icon → Quit) — a running
-MCP server keeps the venv's files locked. Then restart Live (or re-select DarkLive in the
-Control Surface list), start Claude Desktop again and, if you use the skill there, upload the new
+The installer keeps the token, LAN mode, port, `allow_eval`, beacon and paired host.
+On Windows a running MCP server keeps the venv's files locked. Then restart Live (or re-select DarkLive in the
+Control Surface list), restart your client and, if you use Claude Desktop skills, upload the new
 `~/.darklive/darklive-skill.zip`.
 
 ## Uninstall
 
-First **quit Claude Desktop completely** (tray/menu bar icon → Quit — closing the window leaves it
-running) and end Claude Code sessions that use DarkLive: on Windows their running MCP server
-locks the venv's files. Then:
+First **quit all MCP clients using `darklive-mcp`**. Remove any manually added server entries
+from their settings. On Windows a running MCP server locks the venv's files. Then:
 
 ```bash
 python installers/uninstall.py --dry-run        # show what would be removed
@@ -400,7 +416,7 @@ It removes the Remote Script folder, the `darklive` entries in Claude Desktop an
 the venv, the skill (`~/.claude/skills/darklive`, the Desktop zip) and `~/.darklive`.
 `--remove-splice` removes only Splice entries the installer added — a Splice setup you had before
 stays. If something is still in use, the uninstaller finishes the other steps, keeps
-`install.json`, exits with 1 and tells you to quit Claude and run it again. Afterwards set the
+`install.json`, exits with 1 and tells you to quit the MCP client and run it again. Afterwards set the
 Control Surface slot in Live to *None*, and remove an uploaded skill in Claude Desktop (Settings →
 Capabilities → Skills).
 
@@ -420,5 +436,5 @@ Capabilities → Skills).
    endpoints in a `"tokens": {"host:port": token}` map, and a `--host` / `DARKLIVE_HOST`
    override pointing at another machine never receives the file's token (pass `--token` /
    `DARKLIVE_TOKEN` for it).
-5. Register the executable with Claude Desktop / Claude Code as shown above and enable the control
+5. Register the executable [in your MCP client](#other-mcp-clients) and enable the control
    surface in Live.

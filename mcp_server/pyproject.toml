@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "darklive-mcp"
 version = "0.1.0"
-description = "Ableton Live MCP server: let Claude control Ableton Live 12 (tracks, clips, MIDI, devices, Serum 2, automation, arrangement, Splice) through the DarkLive Remote Script"
+description = "Ableton Dark MCP controls Ableton Live 12 over stdio (tracks, clips, MIDI, devices, Serum 2, automation, arrangement, Splice) through the DarkLive Remote Script"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 authors = [{ name = "Vilenchik" }]
 keywords = [
     "ableton", "ableton-live", "live-12", "mcp", "mcp-server", "model-context-protocol",
-    "claude", "anthropic", "music", "music-production", "daw", "midi", "remote-script",
+    "stdio", "music", "music-production", "daw", "midi", "remote-script",
     "serum", "splice",
 ]
 classifiers = [
@@ -33,8 +33,8 @@ classifiers = [
 dependencies = ["mcp>=1.2", "zstandard>=0.21"]
 
 [project.urls]
-Homepage = "https://github.com/Vilenchik/ableton-mcp-darklive"
-Issues = "https://github.com/Vilenchik/ableton-mcp-darklive/issues"
+Homepage = "https://github.com/Vilenchik/ableton-dark-mcp"
+Issues = "https://github.com/Vilenchik/ableton-dark-mcp/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=7.0"]

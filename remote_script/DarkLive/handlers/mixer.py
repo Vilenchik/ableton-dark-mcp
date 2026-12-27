@@ -1,7 +1,7 @@
 """Mixer commands: volume / pan / sends / track activator / crossfader, master and cue
 volume, per-track summaries, batch changes, reset to defaults and level meters.
 
-Value formats (parsed here so Claude can speak like a producer):
+Value formats (parsed here so the client can speak like a producer):
 
 * volume / sends / cue: a number is Live's normalised parameter value 0..1
   (track volume 0.85 = 0 dB, 1.0 = +6 dB; send 1.0 = 0 dB);

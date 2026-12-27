@@ -1,17 +1,17 @@
-# DarkLive troubleshooting
+# Ableton Dark MCP troubleshooting
 
-Start with `live_status` in Claude: its `error` line and `type` usually name the problem. From a
+Start with `live_status` in your MCP client: its `error` line and `type` usually name the problem. From a
 terminal, `python tests/integration_check.py --read-only` checks the connection without touching
 the set (add `--host/--port/--token` for another machine).
 
 - [Where is Log.txt?](#where-is-logtxt)
 - [DarkLive is not listed under Control Surface](#darklive-is-not-listed-under-control-surface)
-- [Listed, but Claude cannot connect](#listed-but-claude-cannot-connect)
+- [Listed, but the client cannot connect](#listed-but-the-client-cannot-connect)
 - [Port 9879 already in use](#port-9879-already-in-use)
 - [Token mismatch (`type: "auth"`)](#token-mismatch-type-auth)
 - [Firewall / LAN problems](#firewall--lan-problems)
 - [Timeouts](#timeouts)
-- [Claude Desktop / Claude Code does not show the tools](#claude-desktop--claude-code-does-not-show-the-tools)
+- [MCP client does not show the tools](#mcp-client-does-not-show-the-tools)
 - [Plug-in parameters are missing](#plug-in-parameters-are-missing)
 - [Windows paths and escaping](#windows-paths-and-escaping)
 - [Installer problems](#installer-problems)
@@ -35,7 +35,7 @@ RemoteScriptMessage: DarkLive: [info] DarkLive v0.1.0 ready on 127.0.0.1:9879 (L
 Search for `DarkLive` and for `Traceback`. Tail it while you work:
 `tail -f ~/Library/Preferences/Ableton/Live*/Log.txt` (macOS) or
 `Get-Content "$env:APPDATA\Ableton\Live 12.*\Preferences\Log.txt" -Wait -Tail 50` (PowerShell).
-Claude can write markers into it with `live_log("…")`.
+Your client can write markers into it with `live_log("…")`.
 
 ## DarkLive is not listed under Control Surface
 
@@ -51,7 +51,7 @@ Claude can write markers into it with `live_log("…")`.
 5. **Log.txt** shows import errors (e.g. a `SyntaxError` from a hand-edited file). Re-run the
    installer to restore a clean copy.
 
-## Listed, but Claude cannot connect
+## Listed, but the client cannot connect
 
 - In *Link, Tempo & MIDI*, **DarkLive must be selected in a Control Surface slot**; Input and
   Output stay *None*. The status bar should briefly show `DarkLive … ready on port 9879`.
@@ -81,7 +81,7 @@ DarkLive...`, status bar: `DarkLive: port 9879 is in use`.
 The Remote Script rejects requests whose token differs from its `config.json`.
 
 - Compare `token` in the Remote Script's `config.json` (Live machine) with
-  `~/.darklive/config.json` (Claude machine). Environment variables (`DARKLIVE_TOKEN`) and CLI
+  `~/.darklive/config.json` (client machine). Environment variables (`DARKLIVE_TOKEN`) and CLI
   args override the file — `live_status` → `settings_from.token` says which one won.
 - After `--new-token` on the Live machine, re-pair: `install.py --pair <ip> --token <new>` or
   `live_connect(host, token="<new>", persist=true)`.
@@ -95,17 +95,17 @@ The Remote Script rejects requests whose token differs from its `config.json`.
 - **Windows, Live machine**: allow *Ableton Live* on **Private** networks when Windows asks; make
   sure the network profile is *Private*; or add an inbound rule for **TCP 9879** (command in
   [INSTALL.md](INSTALL.md#firewall)). Third-party antivirus firewalls need the same exception.
-- **Windows, Claude machine**: `live_discover` needs an inbound rule for **UDP 9889** there (the
-  beacon arrives at the Claude machine, not at Live). Or skip discovery and `live_connect` by IP.
+- **Windows, client machine**: `live_discover` needs an inbound rule for **UDP 9889** there (the
+  beacon arrives at the client machine, not at Live). Or skip discovery and `live_connect` by IP.
 - **macOS firewall**: System Settings → Network → Firewall → Options… → allow incoming connections
   for Live (on the Live machine).
 - **macOS 15+ Local Network permission** (System Settings → Privacy & Security → Local Network):
-  on a Mac that runs Claude, Claude Desktop (or the terminal app running Claude Code) must be
+  on the client Mac, the MCP app or the terminal running it must be
   allowed, otherwise connecting to `192.168.x.x` fails with **"No route to host"** and
   `live_discover` hears nothing; on a Mac that runs Live in LAN mode, allow Ableton Live so its
   beacon goes out. Restart the app after switching it on. See
   [NETWORK.md](NETWORK.md#macos-local-network-permission).
-- Test reachability from the Claude machine: macOS `nc -vz 192.168.1.20 9879`, Windows
+- Test reachability from the client machine: macOS `nc -vz 192.168.1.20 9879`, Windows
   `Test-NetConnection 192.168.1.20 -Port 9879`.
 - `live_discover` finds nothing but `live_connect` works: broadcasts are blocked (guest Wi-Fi, AP
   isolation, different subnets, VPN) — that is fine, connect by IP. See [NETWORK.md](NETWORK.md).
@@ -117,7 +117,7 @@ The Remote Script rejects requests whose token differs from its `config.json`.
 
 - A **modal dialog** is open in Live (save prompt, plug-in authorisation, preferences, export) —
   `live_dialog_get` shows its message and button count (`live_status(include_server=true)` →
-  `server.dialog` too). Claude may answer it with `live_dialog_press(button, expect=...)` **only
+  `server.dialog` too). The agent may answer it with `live_dialog_press(button, expect=...)` **only
   after confirming with you** which button (labels are not available — only the message and the
   count). A dialog that blocks Live's main thread blocks every command, `live_dialog_press`
   included: answer that one in Live yourself.
@@ -126,8 +126,11 @@ The Remote Script rejects requests whose token differs from its `config.json`.
   repeating a mutating command, otherwise you might get it twice.
 - Raise the default with `DARKLIVE_TIMEOUT=30` / `--timeout 30` on the MCP server (max 120 s).
 
-## Claude Desktop / Claude Code does not show the tools
+## MCP client does not show the tools
 
+- With `--client generic`, [register the server manually](INSTALL.md#other-mcp-clients).
+  Check that the transport is stdio and the command points to the installed executable.
+  Restart the client and check its MCP logs for startup errors.
 - **Claude Desktop** loads MCP servers only at start: quit it completely (menu bar / tray → Quit)
   and reopen. Check the entry in `claude_desktop_config.json` (paths in [INSTALL.md](INSTALL.md#claude-desktop)).
   Its MCP logs: macOS `~/Library/Logs/Claude/mcp-server-darklive.log`, Windows
@@ -169,7 +172,7 @@ Live exposes a plug-in's parameters to scripts exactly as it shows them in its d
   `"C:/Users/me/Music/kick.wav"`.
 - In tool arguments (e.g. `live_sample_import(file_path=...)`) pass a normal absolute path; the
   MCP client encodes it. Paths must exist **on the machine that runs Live** (for LAN setups that
-  is not the Claude machine).
+  is not the client machine).
 - In PowerShell quote paths with spaces: `--remote-scripts-dir "D:\Music\User Library\Remote Scripts"`.
   In `cmd.exe` use double quotes too; single quotes do not quote there.
 - OneDrive: if *Documents* is synced by OneDrive, Live's User Library may live under
@@ -191,10 +194,10 @@ Live exposes a plug-in's parameters to scripts exactly as it shows them in its d
 | Claude Desktop not found | Start Claude Desktop once (it creates its settings folder) and re-run, or pass `--desktop-config`. |
 | `claude mcp add` failed | Run the printed command yourself; check `claude --version`. |
 | `could not remove the old …DarkLive` (Windows) | Live holds a file open: quit Live, re-run the installer. |
-| `could not remove the old virtual environment … in use` (Windows) | Claude Desktop (still running in the tray) or a Claude Code session holds `darklive-mcp.exe` / `python.exe`: quit them (tray icon → Quit), re-run. |
+| `could not remove the old virtual environment … in use` (Windows) | A client such as Claude Desktop (still running in the tray) or Claude Code holds `darklive-mcp.exe` / `python.exe`: quit them (tray icon → Quit), re-run. |
 | `… is not usable for the MCP server … was not created by the DarkLive installer` | Your `--venv-dir` has an old/broken Python; the installer never deletes a venv it did not create. Fix or remove it, or pick another `--venv-dir`. |
 | `… has no pip and ensurepip failed` | The venv was made by `uv venv` without pip: install uv and re-run with `--uv`, or delete `~/.darklive/venv` and re-run. |
-| Uninstaller: `could not remove … files in it are in use` (exit code 1) | Quit Claude Desktop (tray → Quit), Claude Code sessions using DarkLive (and Live for the Remote Script), then run the uninstaller again — it kept `install.json` so it knows what is left. |
+| Uninstaller: `could not remove … files in it are in use` (exit code 1) | Quit all clients using `darklive-mcp`, including Claude Desktop (tray → Quit) (and Live for the Remote Script), then run the uninstaller again — it kept `install.json` so it knows what is left. |
 | PowerShell: "running scripts is disabled" | Use `powershell -ExecutionPolicy Bypass -File installers\install.ps1`, or `py installers\install.py`. |
 
 `--dry-run` shows every step without writing anything.

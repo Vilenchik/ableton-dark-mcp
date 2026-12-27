@@ -913,7 +913,7 @@ def test_foreign_venv_dir_is_never_deleted(tmp_path):
     runner = FakeRunner(host, versions={str(foreign / "bin" / "python"): "3.9.6"})
     code, out, _ = run_install(host, ["--venv-dir", str(foreign), "--no-desktop",
                                       "--no-claude-code"], runner=runner)
-    assert code == 1 and "not created by the DarkLive installer" in out
+    assert code == 1 and "not created by the Ableton Dark MCP installer" in out
     assert (foreign / "bin" / "python").is_file()
     assert not runner.commands("-m venv")
 
@@ -1017,7 +1017,7 @@ def test_preexisting_splice_in_claude_code_survives_remove_splice(tmp_path):
     code, out, runner = run_uninstall(host, ["--remove-splice"], runner=runner)
     assert code == 0, out
     assert not runner.commands("mcp remove --scope user splice")
-    assert "splice" in runner.claude_servers and "not added by the DarkLive installer" in out
+    assert "splice" in runner.claude_servers and "not added by the Ableton Dark MCP installer" in out
 
 
 def test_splice_added_by_the_installer_stays_removable_after_a_rerun(tmp_path):
@@ -1035,6 +1035,32 @@ def test_splice_added_by_the_installer_stays_removable_after_a_rerun(tmp_path):
 # the skill (Claude Code + Claude Desktop)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("make_host", [mac_host, win_host])
+def test_generic_client_installs_mcp_without_client_writes(tmp_path, make_host):
+    host = make_host(tmp_path, which={"claude": "/fake/claude", "npx": "/fake/npx"})
+    host.environ["CLAUDE_CONFIG_DIR"] = str(tmp_path / "custom")
+    desktop = write_desktop_config(host, {"other": True})
+    before = desktop.read_bytes()
+    code, out, runner = run_install(host, ["--client", "generic", "--pair", "192.168.1.20",
+                                           "--token", "abcdef123456"])
+    assert code == 0, out
+    manifest = read(host.home / ".darklive" / "install.json")
+    assert manifest["mcp_command"] in out
+    assert "Claude" not in out
+    assert not runner.commands("/fake/claude")
+    assert desktop.read_bytes() == before and list(desktop.parent.iterdir()) == [desktop]
+    assert not (tmp_path / "custom").exists() and not (host.home / ".claude").exists()
+    assert manifest["skill_dir"] is None and manifest["skill_zip"] is None
+
+
+def test_generic_rejects_claude_skill_before_writing(tmp_path):
+    host = mac_host(tmp_path)
+    code, out, runner = run_install(host, ["--client", "generic", "--dark-electronics", "claude"])
+    assert code == 1 and "--client generic" in out
+    assert not runner.calls and not (host.home / ".darklive").exists()
+    assert not (host.home / ".claude").exists()
+
+
 def test_skill_is_installed_for_claude_code_and_zipped_for_claude_desktop(tmp_path):
     import zipfile
 
@@ -1042,7 +1068,7 @@ def test_skill_is_installed_for_claude_code_and_zipped_for_claude_desktop(tmp_pa
     code, out, _ = run_install(host, ["--no-desktop", "--no-claude-code"])
     assert code == 0, out
     skill = host.home / ".claude" / "skills" / "darklive"
-    source = REPO / ".claude" / "skills" / "darklive" / "SKILL.md"
+    source = REPO / "skills" / "darklive" / "SKILL.md"
     assert (skill / "SKILL.md").read_bytes() == source.read_bytes()
     zip_path = host.home / ".darklive" / "darklive-skill.zip"
     with zipfile.ZipFile(str(zip_path)) as archive:
@@ -1077,7 +1103,7 @@ def test_foreign_skill_folder_and_no_skill_flag(tmp_path):
     mine.mkdir(parents=True)
     (mine / "SKILL.md").write_text("---\nname: something-else\n---\n", encoding="utf-8")
     code, out, _ = run_install(host, ["--no-desktop", "--no-claude-code"])
-    assert code == 0 and "not the DarkLive skill" in out
+    assert code == 0 and "not the Ableton Dark MCP skill" in out
     assert "something-else" in (mine / "SKILL.md").read_text(encoding="utf-8")
     code, out, _ = run_uninstall(host)
     assert (mine / "SKILL.md").is_file()
@@ -1101,7 +1127,7 @@ def test_live_machine_checklist_asks_only_for_incoming_tcp(tmp_path):
     assert "Local Network" in out
 
 
-def test_claude_machine_checklist_opens_udp_for_discovery(tmp_path):
+def test_client_machine_checklist_opens_udp_for_discovery(tmp_path):
     host = win_host(tmp_path)
     code, out, _ = run_install(host, ["--pair", "192.168.1.20", "--token", "abcdef123456",
                                       "--no-desktop", "--no-claude-code"])
@@ -1450,7 +1476,8 @@ def test_bundle_packs_what_the_other_computer_needs_and_nothing_secret(tmp_path)
                 "remote_script/DarkLive/__pycache__/x.cpython-311.pyc",
                 "mcp_server/pyproject.toml", "mcp_server/darklive_mcp.egg-info/PKG-INFO",
                 "installers/install.py", "installers/install.sh", "docs/INSTALL.md",
-                "tests/integration_check.py", ".claude/skills/darklive/SKILL.md",
+                "tests/integration_check.py", "skills/darklive/SKILL.md",
+                "AGENTS.md", "CLAUDE.md", ".claude/skills/private/SKILL.md",
                 ".claude/settings.local.json", ".venv/bin/python", ".git/HEAD",
                 ".darklive_work/x.json", "README.md", "dist/old.zip"):
         path = source / rel
@@ -1462,8 +1489,8 @@ def test_bundle_packs_what_the_other_computer_needs_and_nothing_secret(tmp_path)
     files = bundle.build(output, root=source)
     assert set(files) == {"remote_script/DarkLive/__init__.py", "mcp_server/pyproject.toml",
                           "installers/install.py", "installers/install.sh", "docs/INSTALL.md",
-                          "tests/integration_check.py", ".claude/skills/darklive/SKILL.md",
-                          "README.md"}
+                          "tests/integration_check.py", "skills/darklive/SKILL.md",
+                          "README.md", "AGENTS.md"}
     with zipfile.ZipFile(str(output)) as archive:
         names = archive.namelist()
         assert all(name.startswith("DarkLive/") for name in names)
@@ -1477,7 +1504,7 @@ def test_bundle_of_this_repository_has_the_installers_and_skill(tmp_path):
     files = bundle.collect()
     for rel in ("installers/install.py", "installers/uninstall.py", "installers/install.ps1",
                 "remote_script/DarkLive/__init__.py", "mcp_server/pyproject.toml",
-                ".claude/skills/darklive/SKILL.md", "tests/integration_check.py"):
+                "skills/darklive/SKILL.md", "skills/darklive/PRODUCTION.md", "tests/integration_check.py"):
         assert rel in files, rel
     assert not [f for f in files if "__pycache__" in f or f.endswith(".pyc")]
     assert bundle.version() != "0.0.0"
@@ -1490,7 +1517,7 @@ def test_bundle_of_this_repository_has_the_installers_and_skill(tmp_path):
 
 USER_DOCS = ("README.md", "docs/INSTALL.md", "docs/NETWORK.md", "docs/TROUBLESHOOTING.md",
              "docs/LIVE_API_NOTES.md", "docs/ARCHITECTURE.md", "docs/PLUGINS.md",
-             ".claude/skills/darklive/SKILL.md")
+             "skills/darklive/SKILL.md")
 
 
 def test_docs_only_name_tools_that_exist():
@@ -1513,16 +1540,16 @@ def test_docs_only_name_tools_that_exist():
     assert not problems, problems
 
 
-def test_docs_put_the_udp_rule_on_the_claude_machine():
+def test_docs_put_the_udp_rule_on_the_client_machine():
     network = (REPO / "docs" / "NETWORK.md").read_text(encoding="utf-8")
     assert "Only the Live machine needs incoming rules" not in network
-    assert "Claude machine | **UDP 9889**" in network
+    assert "MCP client machine | **UDP 9889**" in network
     install_doc = (REPO / "docs" / "INSTALL.md").read_text(encoding="utf-8")
     firewall = install_doc[install_doc.index("## Firewall"):install_doc.index("## Verify")]
-    live_part = firewall[:firewall.index("Windows Defender Firewall, Claude machine")]
+    live_part = firewall[:firewall.index("Windows Defender Firewall, client machine")]
     assert "-Protocol UDP" not in live_part and "-Protocol TCP -LocalPort 9879" in live_part
     assert "-Protocol UDP -LocalPort 9889" in firewall[len(live_part):]
-    assert "The Claude side only makes outgoing connections" not in install_doc
+    assert "side only makes outgoing connections" not in install_doc
     for rel in ("docs/INSTALL.md", "docs/NETWORK.md", "docs/TROUBLESHOOTING.md"):
         text = (REPO / rel).read_text(encoding="utf-8")
         assert "Local Network" in text, rel

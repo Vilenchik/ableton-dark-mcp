@@ -52,8 +52,8 @@ _EXTENSIONS = ("wav,wave,aif,aiff,aifc,mp3,flac,ogg,oga,m4a,mp4,aac,caf,alac," +
 
 SETUP_INFO: dict[str, Any] = {
     "splice_mcp_url": SPLICE_MCP_URL,
-    "what": "Splice's official remote MCP server lets Claude search, audition and download "
-            "Splice sounds. DarkLive then imports the downloaded files into Live.",
+    "what": "Splice's official remote MCP server lets you search, audition and download "
+            "Splice sounds. Ableton Dark MCP then imports the downloaded files into Live.",
     "setup": {
         "claude_desktop": [
             "Open Claude Desktop -> Settings -> Connectors.",
@@ -66,7 +66,7 @@ SETUP_INFO: dict[str, Any] = {
             "Run /mcp inside Claude Code and authenticate the 'splice' server (Splice login).",
         ],
         "installer": "installers/install.py can register it for you (Claude Desktop and "
-                     "Claude Code) next to DarkLive.",
+                     "Claude Code) alongside Ableton Dark MCP.",
     },
     "splice_tools": {
         "names": ["describe_a_sound", "prompt_to_stack", "create_stack", "share_stack",
@@ -95,7 +95,7 @@ SETUP_INFO: dict[str, Any] = {
                                "folder, Live's own Splice download folder (Library.cfg), the "
                                "DarkLive inbox, Downloads and Desktop on the Live machine.",
         "override": "Change it in the Splice desktop app (Preferences -> Splice folder), then "
-                    "pass folder=... or set DARKLIVE_SPLICE_DIR in the DarkLive MCP "
+                    "pass folder=... or set DARKLIVE_SPLICE_DIR in the Ableton Dark MCP "
                     "server's environment.",
         "presets": "Splice preset downloads (Serum / Serum 2 presets ...) land in "
                    "<Splice folder>/presets (~/Splice/presets on macOS). They are not audio: "
@@ -316,7 +316,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
     @mcp.tool()
     def live_splice_setup_info(check_live: bool = True) -> Any:
-        """How to connect Splice to Claude and get Splice sounds into Live: the official Splice
+        """How to connect Splice to an MCP client and get Splice sounds into Live: the official Splice
         MCP URL, exact setup steps for Claude Desktop and Claude Code, Splice's MCP tool names,
         subscription limits, where to save downloads, and the recommended workflow.
 
@@ -529,7 +529,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             imported?:{...samples.import result...}, errors?, waited_s}` — `new_file: null`
             when nothing arrived in time.
 
-        Gotchas: do NOT use it for Splice MCP downloads — Claude cannot run the Splice
+        Gotchas: do NOT use it for Splice MCP downloads — avoid starting a Splice
         download while this tool is waiting. Download with the Splice MCP first, then call
         live_splice_import_downloaded(files=[...]) (or max_age_minutes=5). Only the first new
         file is imported. Polls every 3 s and sends progress notifications; keep `seconds`

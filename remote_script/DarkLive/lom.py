@@ -22,7 +22,7 @@ Examples::
 Public API: :func:`resolve`, :func:`get`, :func:`set_property`, :func:`call`,
 :func:`describe`, :func:`children`, :func:`path_of`.  Everything raises
 :class:`~.registry.BridgeError` with a protocol error type and a message that
-tells Claude what went wrong (``"song.tracks[7]: index out of range
+tells the client what went wrong (``"song.tracks[7]: index out of range
 (5 tracks)"``).
 """
 

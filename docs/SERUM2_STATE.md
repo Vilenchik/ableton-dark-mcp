@@ -1,6 +1,6 @@
 # Serum 2 state format
 
-How DarkLive reads and writes Serum 2 sounds (`mcp_server/darklive_mcp/serum2`). It was reverse-engineered
+How Ableton Dark MCP reads and writes Serum 2 sounds (`mcp_server/darklive_mcp/serum2`). It was reverse-engineered
 from Serum's own files (626 factory presets, 240 Effect Chains) and calibrated on Serum 2.0.23 in Live 12.4.6
 by loading known plain values and reading the VST3 display. Tools: `live_serum_patch`,
 `live_serum_describe`, and the `patch` field of a Serum step in `live_chain_apply`.
@@ -21,7 +21,7 @@ b"XferJson\0" + u64 header length + JSON header
 - **Legacy files.** Serum 2 beta files (version 2.001, NUL-terminated header, zlib + UBJSON body) are
   refused.
 - **Version.** Serum 2.0.23 writes state version 9.0. 2.1.x writes 11.0. Serum 2.0.x rejects the 11.0
-  format (Live logs "couldn't hand processor state of Serum 2 to controller"). DarkLive therefore
+  format (Live logs "couldn't hand processor state of Serum 2 to controller"). Ableton Dark MCP therefore
   ships Init in the 9.0 format (`serum2/init_state.json`), and newer versions migrate it.
 - **What 2.1 changed.** In 9.0, an empty `plainParams` is the string `"default"`, and
   `modMatrixLocked` / `scalarCurvesLocked` do not exist.
@@ -202,11 +202,11 @@ back).
 | `samplePathRelative` | path with `/`, relative to `<Serum 2 Presets>/Samples` (`../Multisamples/...` works) |
 | `samplePath` | absolute path, for a file anywhere else, also on another drive and with non-ASCII names. Serum turns a relative path that leaves its folder into this. An absolute path inside `samplePathRelative` fails |
 | `numChannels`, `numFrames`, `sampleRate` | optional: Serum fills them in when it loads the file |
-| `baseNote` | root key, MIDI note, C3 = 60. Without it the sample plays at its own pitch on C3 (measured: 72 plays a 440 Hz sample at 220 Hz on note 60). Serum's window takes it from a name that ends in a note (`DX Brass2 C2.flac`); a loaded state does not, so DarkLive writes it |
+| `baseNote` | root key, MIDI note, C3 = 60. Without it the sample plays at its own pitch on C3 (measured: 72 plays a 440 Hz sample at 220 Hz on note 60). Serum's window takes it from a name that ends in a note (`DX Brass2 C2.flac`); a loaded state does not, so Ableton Dark MCP writes it |
 | `baseDetune`, `gain`, `trimHead`, `trimTail`, `edgeFadeMs` | rare; reachable through `raw` |
 
 WAV, FLAC, AIFF and OGG play. An `.mp3` loads and stays silent. With a file that does not exist Serum
-did not finish loading in an offline host (it logs `can't open`), so DarkLive refuses a missing file. The
+did not finish loading in an offline host (it logs `can't open`), so Ableton Dark MCP refuses a missing file. The
 patch only points at the file: moving or deleting the sample breaks the sound. SpectralOsc also needs
 `flex` (its filter curve).
 
@@ -255,7 +255,7 @@ Serum ignores an unknown menu value and clamps an out-of-range number, both with
 - **Noise samples.** Relative to `Samples/Factory Non-Tonal/Noises`.
 - **Convolve IRs.** Relative to `Impulses`, for example `Factory/Long/Digital Chamber.flac`.
 
-DarkLive looks in `~/Documents/Xfer/Serum 2 Presets` (and the `%PUBLIC%` / `/Library` folders). Set
+Ableton Dark MCP looks in `~/Documents/Xfer/Serum 2 Presets` (and the `%PUBLIC%` / `/Library` folders). Set
 `DARKLIVE_SERUM2_CONTENT` to use another folder.
 
 ## Limits

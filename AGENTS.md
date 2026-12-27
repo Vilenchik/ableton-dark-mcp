@@ -1,16 +1,16 @@
-# DarkLive
+# Ableton Dark MCP
 
-Ableton Live 12 control plugin for Claude: a Python MIDI Remote Script (`remote_script/DarkLive`,
-stdlib only, Python 3.11 inside Live) + an MCP server (`mcp_server/darklive_mcp`, FastMCP, stdio).
+Ableton Dark MCP connects Ableton Live 12 to MCP clients through a Python MIDI Remote Script (`remote_script/DarkLive`,
+stdlib only, Python 3.11 inside Live) and an MCP server (`mcp_server/darklive_mcp`, FastMCP, stdio).
 Open source (MIT). Overview: `README.md`.
 
-- DarkLive defaults: port 9879 (beacon 9889) so it can run next to another Ableton MCP server (e.g. port 9877);
+- Server defaults: port 9879 (beacon 9889) so it can run next to another Ableton MCP server (e.g. port 9877);
   `allow_eval` off; `read_only` (config.json / `DARKLIVE_READ_ONLY`) refuses every mutating
   command in `dispatcher.py`. Destructive tools (`live_tracks_delete`, `live_device_delete`,
   `live_clip_delete`, `live_scene_delete`, `live_arrangement_delete_clip`, `live_cue_delete`,
   `live_automation_clear`) take `confirm=false` by default and only preview
   (`tools/__init__.py: confirm_gate`) — keep that for any new destructive tool.
-- DarkLive additions live in `handlers/extras.py` + `tools/extras.py` (take lanes),
+- Additional commands live in `handlers/extras.py` + `tools/extras.py` (take lanes),
   parameter synonyms in `handlers/devices.py`
   (`PARAMETER_SYNONYMS`), the side-chain probe in `handlers/routing.py` (`sidechain_prefix`);
   tests in `tests/test_darklive_extras.py`. Composition tools (`tools/compose.py`: Euclid,
@@ -21,10 +21,10 @@ Open source (MIT). Overview: `README.md`.
   and `docs/PROTOCOL.md` (wire protocol); limits of the Live API: `docs/LIVE_API_NOTES.md`.
   Check every new LOM call against a dump of the real API before writing it — make one with
   `tests/dump_live_api.py` (follow actions, save, macro mapping are NOT in the API; checked on
-  Live 12.4.6). The Session "carrier clip" trick for arrangement automation does NOT work on
-  12.4.6 (envelope dropped on tracks with devices) -- use automation.record, which presses
-  Back to Arrangement first (tools/automation.py).
-- Git: branch `main` on GitHub (`Vilenchik/ableton-mcp-darklive`). Commit after a working change
+  Live 12.4.6). Session envelopes can land in Arrangement track lanes on Live 12.4.6.
+  Check the transfer report and automation state after copying clips. Use automation.record
+  for real-time passes when needed (tools/automation.py).
+- Git: branch `main` on GitHub (`Vilenchik/ableton-dark-mcp`). Commit after a working change
   with tests green; CI (`.github/workflows/tests.yml`) runs the suite on Windows and Linux (macOS only once the repo is public or by hand: private macOS minutes cost 10x), plus Python 3.10 with `mcp` 1.x (the `FastMCP` path).
 - Tests (Windows): `.venv\Scripts\python -m pytest -q tests` (fake `Live` package in
   `tests/live_stub`). Set up with `uv venv -p 3.11 .venv` and
@@ -46,6 +46,6 @@ Open source (MIT). Overview: `README.md`.
 - The installed `mcp` is 2.x (`MCPServer`); tool modules get the app from `register(mcp, bridge)`,
   return `Any`, and never raise (`bridge_call` / `tool_error`).
 - Analysis lives MCP-side only: `mcp_server/darklive_mcp/theory.py` and `audio_analysis.py`
-  (optional `audio` extra) behind `tools/analysis.py`. Musical know-how for Claude is
-  `.claude/skills/darklive/PRODUCTION.md`; a test checks that every `live_*` name in it exists.
+  (optional `audio` extra) behind `tools/analysis.py`. Production guidance lives in
+  `skills/darklive/PRODUCTION.md`. A test checks that every `live_*` name in it exists.
 - Cross-platform (Windows + macOS) always. No third-party imports inside `remote_script/`.

@@ -1,4 +1,4 @@
-# DarkLive wire protocol (v1)
+# Ableton Dark MCP wire protocol (v1)
 
 Transport: **TCP**, newline‑delimited JSON (one JSON object per line, UTF‑8, `\n` terminated).
 Default endpoint `127.0.0.1:9879`. Several clients may be connected; requests on one connection are
@@ -104,6 +104,6 @@ sent to `127.0.0.1:9889`, so discovery works on the same machine when broadcasts
 - Authentication: an `auth` error is answered and the connection is then closed. Connections
   that have not sent a valid token are closed 10 s after connecting and do not count against
   `max_clients` (at most 4 pending; a new one evicts the oldest pending connection).
-- 8 malformed lines in a row close the connection (not a DarkLive client).
+- 8 malformed lines in a row close the connection (not a compatible bridge client).
 - Responses are written with a 30 s deadline; a client that cannot absorb a response in that
   time is disconnected.

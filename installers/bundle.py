@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Pack this DarkLive checkout into one ZIP to copy to another computer (stdlib only, 3.9+).
+"""Pack this Ableton Dark MCP checkout into one ZIP to copy to another computer (stdlib only, 3.9+).
 
-For the two-machine setup (e.g. Live on a Windows PC, Claude on a Mac) without a git remote:
+For the two-machine setup (e.g. Live on a Windows PC, an MCP client on a Mac) without a git remote:
 
     python installers/bundle.py                     # -> dist/DarkLive-<version>.zip
     python installers/bundle.py --output D:/DarkLive.zip
 
 On the other computer: unzip it into a folder you keep (the MCP server is installed *editable*
-from that folder -- moving or deleting it later breaks Claude's DarkLive until you re-run the
+from that folder -- moving or deleting it later breaks Ableton Dark MCP until you re-run the
 installer from the new place), then run ``installers/install.sh`` / ``install.ps1`` there.
 To update: build a new ZIP, unzip it over the old folder (or into a new one) and re-run the
 installer -- it keeps the token and every setting.
 
 The ZIP holds exactly what the installers and docs need -- ``remote_script``, ``mcp_server``,
-``installers``, ``docs``, ``tests``, ``.claude/skills``, ``examples``, README --
+``installers``, ``docs``, ``tests``, ``skills``, ``AGENTS.md``, README --
 and never caches, virtual environments, git data, build output or developer configs (``config.json`` /
 ``config.local.json`` inside the Remote Script, which hold a token). File modes are kept, so
 ``installers/install.sh`` stays executable after unzipping on macOS.
@@ -34,8 +34,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 TOP_FOLDER = "DarkLive"
 
 #: Top-level entries that go into the bundle (missing ones are skipped).
-INCLUDE = ("remote_script", "mcp_server", "installers", "docs", "tests", ".claude/skills",
-           "README.md", "LICENSE", "CLAUDE.md")
+INCLUDE = ("remote_script", "mcp_server", "installers", "docs", "tests", "skills",
+           "README.md", "LICENSE", "AGENTS.md")
 #: Directory names never packed, wherever they are.
 EXCLUDE_DIRS = ("__pycache__", ".git", ".venv", "venv", ".pytest_cache", ".mypy_cache",
                 ".ruff_cache", "build", "dist", ".darklive_work", ".idea", ".vscode")
@@ -110,7 +110,7 @@ def build(output: Path, root: Path = REPO_ROOT) -> List[str]:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="bundle.py",
-        description="Pack this DarkLive checkout into a ZIP for another computer.")
+        description="Pack this Ableton Dark MCP checkout into a ZIP for another computer.")
     parser.add_argument("--output", metavar="ZIP",
                         help="where to write the ZIP (default dist/DarkLive-<version>.zip)")
     args = parser.parse_args(argv)

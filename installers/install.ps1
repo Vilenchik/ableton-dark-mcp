@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    DarkLive installer wrapper for Windows.
+    Ableton Dark MCP installer wrapper for Windows.
 
 .DESCRIPTION
     Finds Python 3 (the "py" launcher first, then python / python3 on PATH and the usual
@@ -98,7 +98,7 @@ foreach ($candidate in $candidates) {
 }
 
 if ($null -eq $best) {
-    Write-Host 'DarkLive needs Python 3 (3.10 or newer recommended) and none was found.' -ForegroundColor Red
+    Write-Host 'Ableton Dark MCP needs Python 3 (3.10 or newer recommended) and none was found.' -ForegroundColor Red
     Write-Host ''
     Write-Host 'Install one of:'
     Write-Host '  - https://www.python.org/downloads/windows/  (tick "Add python.exe to PATH")'

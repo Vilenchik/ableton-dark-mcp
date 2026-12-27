@@ -162,7 +162,7 @@ def ensure_on_live_machine(bridge: BridgeClient, file_path: str, upload: bool | 
             return file_path, None, None
     elif local is None:
         return file_path, None, tool_error(
-            f"{file_path} does not exist on this machine (the one running the DarkLive MCP "
+            f"{file_path} does not exist on this machine (the one running the Ableton Dark MCP "
             "server), so it cannot be uploaded", type="not_found", cmd="samples.receive")
     sent = upload_local_file(bridge, local, subfolder=subfolder)
     if isinstance(sent, dict) and "error" in sent:
@@ -311,11 +311,11 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
     ) -> Any:
         """Send a file to the computer that runs Live (into its DarkLive inbox,
         `<User Library>/Samples/DarkLive`) and return the path Live can use — for LAN
-        mode (Claude on one computer, Live on another) and for files that only exist as a
+        mode (MCP server on one computer, Live on another) and for files that only exist as a
         URL (e.g. a download link a Splice tool returned).
 
         Args:
-            local_path: a file on THIS computer (the one running the DarkLive MCP server),
+            local_path: a file on THIS computer (the one running the Ableton Dark MCP server),
                 e.g. what Splice's download tool saved. Audio, MIDI and preset files only.
             url: or an http(s) URL — this computer downloads it (max 1 GiB) and sends it.
             name: file name on the Live machine (default: the original name).
@@ -339,7 +339,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
             local = _local_file(local_path)
             if local is None:
                 return tool_error(f"{local_path} does not exist on this machine (the one "
-                                  "running the DarkLive MCP server)", type="not_found",
+                                  "running the Ableton Dark MCP server)", type="not_found",
                                   cmd=cmd)
             return upload_local_file(bridge, local, name=name, subfolder=subfolder,
                                      overwrite=overwrite)

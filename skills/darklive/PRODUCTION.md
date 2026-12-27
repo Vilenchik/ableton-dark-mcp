@@ -68,7 +68,7 @@ quieter sections — subtractive arranging keeps everything coherent), name them
 A build raises tension over 4-16 bars and **releases on bar 1 of the next section**. Stack 3-5
 of these; more for the main build, fewer for small transitions.
 
-| Technique | How (Live device -> DarkLive) | Notes |
+| Technique | How (Live device -> Ableton Dark MCP) | Notes |
 |---|---|---|
 | **High-pass sweep** on the drum/music bus | `Auto Filter` (highpass), automate Frequency 30 Hz -> 400-800 Hz with `ramp_up`; snap back to minimum on the drop | Removes low end gradually so the drop's bass feels huge. The single most effective trick |
 | **Low-pass opening** on the hook/pad | `Auto Filter` lowpass, Frequency ~300 Hz -> open, curve > 1 so most of the opening happens late | Classic filter build; add Resonance 20-40 % for bite |

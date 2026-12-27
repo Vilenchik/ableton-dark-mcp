@@ -1,10 +1,10 @@
-# DarkLive networking
+# Ableton Dark MCP networking
 
-How Claude reaches Live: on the same computer (default) or across your network, how the token and
-the discovery beacon work, and how to switch between machines while you work.
+Any stdio MCP client starts `darklive-mcp` locally. Only the connection between that server
+and Live uses TCP. By default both run on the same computer.
 
 ```
- Claude machine                                        Live machine
+ MCP client machine                                        Live machine
  ┌────────────────────┐   TCP 9879, JSON lines, token   ┌──────────────────────────────┐
  │ darklive-mcp     │ ──────────────────────────────▶ │ DarkLive Remote Script     │
  │ ~/.darklive/     │                                 │ Remote Scripts/DarkLive/   │
@@ -16,15 +16,15 @@ the discovery beacon work, and how to switch between machines while you work.
 
 | Port | Protocol | Direction | Purpose |
 |---|---|---|---|
-| **9879** | TCP | Claude → Live | Commands (newline-delimited JSON, [PROTOCOL.md](PROTOCOL.md)). Change with the installer's `--port` (both sides) or `port` in both config files. |
+| **9879** | TCP | darklive-mcp → Live | Commands (newline-delimited JSON, [PROTOCOL.md](PROTOCOL.md)). Change with the installer's `--port` (both sides) or `port` in both config files. |
 | **9889** | UDP broadcast | Live → LAN | Discovery beacon, only when `beacon` is on. Change with `beacon_port` in the Remote Script config and `live_discover(port=...)`. |
 
 Which machine needs which **incoming** rule (details in [INSTALL.md](INSTALL.md#firewall)):
 
 | Machine | Incoming | Why |
 |---|---|---|
-| Live machine (LAN mode) | **TCP 9879** for Ableton Live | Claude connects to it. The beacon it sends is outgoing — no UDP rule needed there. |
-| Claude machine | **UDP 9889** for the MCP server's Python (`darklive-mcp`), only for `live_discover` | `live_discover` listens for the beacons. Without it, connect by IP with `live_connect`. |
+| Live machine (LAN mode) | **TCP 9879** for Ableton Live | The MCP server connects to it. The beacon it sends is outgoing — no UDP rule needed there. |
+| MCP client machine | **UDP 9889** for the MCP server's Python (`darklive-mcp`), only for `live_discover` | `live_discover` listens for the beacons. Without it, connect by IP with `live_connect`. |
 
 On **macOS 15 (Sequoia) and later** the *Local Network* privacy setting applies on top of the
 firewall — see [below](#macos-local-network-permission).
@@ -37,7 +37,7 @@ installer still sets a token, and the MCP server sends it from `~/.darklive/conf
 
 ## LAN mode
 
-`host: "0.0.0.0"` (installer: `--network`): Live listens on every interface, so Claude on another
+`host: "0.0.0.0"` (installer: `--network`): Live listens on every interface, so the MCP server on another
 computer can connect. In LAN mode:
 
 - **The token is always required.** The installer generates a 128-bit random token
@@ -71,7 +71,7 @@ Security notes:
 | Where | File |
 |---|---|
 | Remote Script (Live machine) | macOS `~/Music/Ableton/User Library/Remote Scripts/DarkLive/config.json`, Windows `%USERPROFILE%\Documents\Ableton\User Library\Remote Scripts\DarkLive\config.json` (or your custom User Library) |
-| MCP server (Claude machine) | `~/.darklive/config.json` (`%USERPROFILE%\.darklive\config.json`), or `DARKLIVE_CONFIG` |
+| MCP server (MCP client machine) | `~/.darklive/config.json` (`%USERPROFILE%\.darklive\config.json`), or `DARKLIVE_CONFIG` |
 
 The installer prints it at the end. To read it later: open the Remote Script's `config.json`, or
 run `python -c "import json,pathlib; print(json.loads(pathlib.Path.home().joinpath('.darklive','config.json').read_text())['token'])"`.
@@ -82,11 +82,10 @@ restart Live or re-select DarkLive in *Settings → Link, Tempo & MIDI → Contr
 ## macOS Local Network permission
 
 macOS 15+ asks each app before it may talk to devices on the local network (System Settings →
-Privacy & Security → **Local Network**). DarkLive needs it in two places:
+Privacy & Security → **Local Network**). Ableton Dark MCP needs it in two places:
 
-- **The Claude app on a Mac that controls Live elsewhere** — Claude Desktop, or the terminal app
-  that runs Claude Code (Terminal, iTerm, VS Code …), because the MCP server is their child
-  process. Without it, `live_status` / `live_connect` to `192.168.x.x` fail with
+- **The MCP client on a Mac that controls Live elsewhere** — allow the app (e.g. Claude Desktop) or the terminal
+  running a CLI client such as Claude Code (Terminal, iTerm, VS Code …), because the MCP server runs as a child of that app. Without it, `live_status` / `live_connect` to `192.168.x.x` fail with
   **"No route to host"** (`EHOSTUNREACH`) although the other machine answers pings from
   elsewhere, and `live_discover` hears no beacons.
 - **Ableton Live on a Mac in LAN mode** — so its discovery beacon can go out. (Commands to Live
@@ -108,15 +107,15 @@ While `beacon` is on, the Remote Script sends this every 2 seconds to `255.255.2
 `live_discover(seconds=3)` listens on `0.0.0.0:9889` and lists what it hears:
 `{"instances": [{"name", "host", "port", "live", "needs_token"}], "notes": [...]}`. The beacon
 contains no token. Broadcasts stay inside one subnet: no discovery across routers, VLANs, guest
-Wi-Fi isolation or VPNs — connect by IP instead. On the *Claude* machine, the firewall must let
+Wi-Fi isolation or VPNs — connect by IP instead. On the *client* machine, the firewall must let
 UDP 9889 in (Windows: `New-NetFirewallRule -DisplayName "DarkLive discovery" -Direction Inbound
--Protocol UDP -LocalPort 9889 -Action Allow -Profile Private`) and, on macOS 15+, the Claude app
+-Protocol UDP -LocalPort 9889 -Action Allow -Profile Private`) and, on macOS 15+, the client app
 needs Local Network access.
 
 ## Files (samples, MIDI, presets)
 
-Every sample path DarkLive hands to Live is a path **on the Live machine**. In LAN mode a file
-that only exists on Claude's machine (a Splice download, a rendered loop) is sent over first:
+Every sample path the MCP server hands to Live is a path **on the Live machine**. In LAN mode a file
+that only exists on the client machine (a Splice download, a rendered loop) is sent over first:
 
 - `live_sample_import(file_path, ...)` and `live_splice_import_downloaded(files=[...])` notice
   that the path does not exist on the Live machine and send the file with the bridge command
@@ -125,7 +124,7 @@ that only exists on Claude's machine (a Splice download, a rendered loop) is sen
 - It lands in the Live machine's inbox: `<User Library>/Samples/DarkLive` (else
   `~/DarkLive/Samples`), and the import continues from there.
 - `live_sample_upload(local_path | url)` does it explicitly and returns the Live-side path;
-  URLs are downloaded on Claude's machine first.
+  URLs are downloaded on the client machine first.
 
 On one computer nothing is copied — the path is used as it is.
 
@@ -135,28 +134,29 @@ The MCP server picks its target at start-up with this precedence: CLI arguments
 (`--host/--port/--token`) > environment (`DARKLIVE_HOST`, `DARKLIVE_PORT`, `DARKLIVE_TOKEN`,
 `DARKLIVE_TIMEOUT`) > `~/.darklive/config.json` > `127.0.0.1:9879`. `live_status` shows where
 each value came from (`settings_from`) and both halves' versions (`mcp_host.version`,
-`bridge_version`, two separate numbers) — keep the two machines on the same DarkLive
+`bridge_version`, two separate numbers) — keep the two machines on the same Ableton Dark MCP
 checkout or bundle, so both report the same pair. Tokens are bound to
 their endpoint: a `--host` / `DARKLIVE_HOST` override that points at another machine never
 receives the file's token (pass `--token` / `DARKLIVE_TOKEN`, or persist it with
 `live_connect`).
 
-At runtime, without restarting Claude:
+At runtime, without restarting the MCP client:
 
 1. `live_discover()` → e.g. `Studio-PC 192.168.1.20:9879 (needs_token)`.
 2. `live_connect(host="192.168.1.20", port=9879, token="…")` → verifies with `system.hello`.
 3. Add `persist=true` to write host/port/token into `~/.darklive/config.json`, so the next
-   Claude session connects there automatically. `live_connect("127.0.0.1", token="…",
+   client session connects there automatically. `live_connect("127.0.0.1", token="…",
    persist=true)` switches back to the local Live.
 
-Typical setups:
+For [manual stdio setup](INSTALL.md#other-mcp-clients), add `--client generic` to each
+installer command below. Omitting it enables automatic Claude setup.
 
-| Setup | Live machine | Claude machine |
+| Setup | Live machine | MCP client machine |
 |---|---|---|
 | One computer | `install.py` | (same) |
 | Back to one computer after LAN use | `install.py --local` | (same) |
-| Claude on the Mac, Live on the PC | `install.py --network` on the PC | `install.py --pair <PC-IP> --token <T>` on the Mac |
-| Both run Live and Claude, you alternate | `install.py --network --token <T>` on both | switch with `live_discover` / `live_connect(..., persist=true)` |
+| MCP client on the Mac, Live on the PC | `install.py --network` on the PC | `install.py --pair <PC-IP> --token <T>` on the Mac |
+| Both run Live and an MCP client, you alternate | `install.py --network --token <T>` on both | switch with `live_discover` / `live_connect(..., persist=true)` |
 
 Tip: give the Live machine a fixed IP (a DHCP reservation in your router) so a persisted
 `host` keeps working, or use its mDNS name (`Studio-Mac.local` on macOS; Windows machines usually
@@ -168,10 +168,10 @@ answer to their computer name on the LAN).
 |---|---|
 | `type: "connection"` — refused | Live is not running, DarkLive is not selected as a control surface, or wrong port. |
 | `type: "connection"` — timed out | Firewall drops the packets, wrong IP, or Live is in localhost mode (`host: 127.0.0.1`) on the other machine. |
-| `type: "connection"` — "No route to host" (Claude on a Mac) | macOS Local Network permission missing for Claude Desktop / your terminal ([above](#macos-local-network-permission)), or the IP is wrong. |
+| `type: "connection"` — "No route to host" (MCP client on a Mac) | macOS Local Network permission missing for your client or terminal ([above](#macos-local-network-permission)), or the IP is wrong. |
 | `type: "auth"` | Token mismatch: compare both `config.json` files or re-run `--pair` with the right token. |
 | `type: "timeout"` | Connected, but Live's main thread did not answer in time (modal dialog open, heavy loading). |
-| `live_discover` finds nothing | Beacon off (`--network` enables it), different subnet, UDP 9889 blocked **on the Claude machine**, or (macOS 15+) Local Network access missing for Claude or for Live — use `live_connect` with the IP. |
+| `live_discover` finds nothing | Beacon off (`--network` enables it), different subnet, UDP 9889 blocked **on the MCP client machine**, or (macOS 15+) Local Network access missing for the client or for Live — use `live_connect` with the IP. |
 
 From a terminal: `python tests/integration_check.py --host <ip> --token <token> --read-only`.
 More in [TROUBLESHOOTING.md](TROUBLESHOOTING.md).

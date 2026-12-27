@@ -90,7 +90,7 @@ def discover(
         ``{"instances": [{"name", "host", "port", "live", "needs_token"}, ...],
         "listened": <seconds>, "port": <port>, "notes": [str, ...]}`` — sorted by name.
         ``notes`` explains an empty result (e.g. the port is already in use by another
-        DarkLive MCP server, or the firewall blocks UDP).
+        Ableton Dark MCP server, or the firewall blocks UDP).
 
     Gotchas:
         - Broadcasts do not cross subnets or most VPNs; use ``live_connect(host, port, token)``
@@ -98,9 +98,9 @@ def discover(
         - Only one process can comfortably own port 9889 on some systems; SO_REUSEADDR (and
           SO_REUSEPORT where available) is set, but a second listener may still hear nothing.
         - When nothing was heard (and the port could be opened) ``notes`` carries the platform
-          hint from :func:`silence_hint`: on Windows the firewall of THIS (Claude) machine may
+          hint from :func:`silence_hint`: on Windows the firewall of this machine may
           drop the beacons (the note has the ``New-NetFirewallRule`` line to allow them); on
-          macOS 15+ the app running Claude needs Local Network access, and the Live machine must
+          macOS 15+ the app launching Ableton Dark MCP needs Local Network access, and the Live machine must
           have been installed with ``--network`` (beacon on).
     """
     seconds = max(0.2, min(float(seconds or 3.0), 30.0))
@@ -146,7 +146,7 @@ def discover(
                 break
     except OSError as exc:
         notes.append(
-            f"could not listen on UDP {port}: {exc}. Another DarkLive MCP server may already be "
+            f"could not listen on UDP {port}: {exc}. Another Ableton Dark MCP server may already be "
             "listening, or the firewall blocks it."
         )
         socket_error = True
@@ -170,7 +170,7 @@ def discover(
 
 
 def silence_hint(port: int = BEACON_PORT, platform: str | None = None) -> str | None:
-    """Why a listen that worked may still hear no beacon, for this (Claude) machine's platform.
+    """Why a listen that worked may still hear no beacon, for this machine's platform.
 
     Args:
         port: The UDP beacon port that was listened on.
@@ -182,14 +182,14 @@ def silence_hint(port: int = BEACON_PORT, platform: str | None = None) -> str | 
     """
     name = sys.platform if platform is None else platform
     if name.startswith("win"):
-        return (f"nothing heard on UDP {port}: on Windows the firewall of THIS (Claude) machine "
+        return (f"nothing heard on UDP {port}: on Windows the firewall of this machine "
                 "may block the beacons - allow them (admin PowerShell): New-NetFirewallRule "
                 f"-DisplayName \"DarkLive discovery\" -Direction Inbound -Protocol UDP "
                 f"-LocalPort {port} -Action Allow -Profile Private - or use live_connect with the "
                 "Live machine's IP")
     if name == "darwin":
-        return (f"nothing heard on UDP {port}: on macOS 15+ the app running Claude (Claude "
-                "Desktop or your terminal) needs Local Network access (System Settings > Privacy "
+        return (f"nothing heard on UDP {port}: on macOS 15+ the app launching Ableton Dark MCP "
+                "(your MCP client or terminal) needs Local Network access (System Settings > Privacy "
                 "& Security > Local Network); also check that the Live machine was installed "
                 "with --network (beacon on) - or use live_connect with the Live machine's IP")
     return None

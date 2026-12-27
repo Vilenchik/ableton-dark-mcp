@@ -1,6 +1,6 @@
 # Plug-in compatibility
 
-How DarkLive reaches the parameters of third-party plug-ins. The table was made on Live 12.4.6
+How Ableton Dark MCP reaches the parameters of third-party plug-ins. The table was made on Live 12.4.6
 Suite, Windows 10, with the VST3 version of every plug-in; Serum 2 was also tested on Live 12.4.5,
 macOS. Each one was loaded on an audio track and checked for:
 how many parameters Live shows right away, whether a parameter map can be built
@@ -12,13 +12,13 @@ Your plug-ins may differ (version, format, OS). `live_plugin_list` reports what 
 ## How `live_plugin_expose` works
 
 Live shows only the parameters in a plug-in's *Configure* list, and for big plug-ins that list
-starts empty (Serum 2: 0 of 2623). Live's API cannot add to it. DarkLive writes a rack preset
+starts empty (Serum 2: 0 of 2623). Live's API cannot add to it. Ableton Dark MCP writes a rack preset
 (`.adg`) that lists the wanted parameters by their VST3 ParameterId, saves it to
 `User Library/DarkLive/Racks/` and loads it through Live's browser. Live resolves the names
 itself.
 
-1. A **map** (parameter name → ParameterId) tells DarkLive which ids to write. Maps for every plug-in
-   in the tables below ship with DarkLive. For other VST3 plug-ins
+1. A **map** (parameter name → ParameterId) tells Ableton Dark MCP which ids to write. Maps for every plug-in
+   in the tables below ship with Ableton Dark MCP. For other VST3 plug-ins
    `live_plugin_param_map(plugin=...)` builds one by probing (about 10–30 s, once) and caches it in
    `User Library/DarkLive/Maps/`.
 2. `live_plugin_expose(plugin=..., parameters=[names or groups])` loads the plug-in inside an
@@ -55,11 +55,11 @@ total are MIDI CC proxies and internal slots; they are not in the maps on purpos
 ## Setting values
 
 ² **Valhalla: `str_for_value` ignores its argument** and always returns the current text, so a
-plain text search («30 %», «3 s») cannot work. DarkLive detects this and finds the value by writing
+plain text search («30 %», «3 s») cannot work. Ableton Dark MCP detects this and finds the value by writing
 candidates and reading the display back, then takes the middle of the rounding band (Valhalla's
 band edges flicker: 0.4997583 reads as «6000» or «5990 Hz»). Verified: «6000 Hz», «40 ms», «2.5 s»,
 «15 %». `normalized=true` with 0..1 also works. While the transport plays, Valhalla redraws the
-text a few milliseconds after a write (from the audio thread); DarkLive measures that delay with
+text a few milliseconds after a write (from the audio thread); Ableton Dark MCP measures that delay with
 one probe write and waits for the text after every write (about 1–1.5 s per parameter while
 playing, instant when stopped).
 
@@ -140,7 +140,7 @@ To map another plug-in like this: save the configured rack, then run
 
 ## Single iZotope modules
 
-All 31 single-module plug-ins map completely; their maps ship with DarkLive, so use `live_plugin_expose` directly.
+All 31 single-module plug-ins map completely; their maps ship with Ableton Dark MCP, so use `live_plugin_expose` directly.
 
 | Module | Params | Module | Params |
 |---|---|---|---|
@@ -169,7 +169,7 @@ number, «-0.30»). Verified: `"4 dB"`, `"20 %"`, `"-0.3"`, `"On"` via `live_dev
 
 - **VST3 only.** AU racks load, but Live exposes nothing through them; VST2 is not supported.
   For AU and VST2 use Live's *Configure* button by hand.
-- **At most 128 parameters per plug-in.** More crashes Live, so DarkLive refuses. Expose another
+- **At most 128 parameters per plug-in.** More crashes Live, so Ableton Dark MCP refuses. Expose another
   set when you need different parameters.
 - **The current sound is lost on re-expose.** Live's API cannot read a plug-in's state, so a
   re-exposed plug-in restarts from `preset_file` or the default. Expose first, then design.

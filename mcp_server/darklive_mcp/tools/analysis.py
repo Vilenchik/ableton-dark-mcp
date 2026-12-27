@@ -1,9 +1,9 @@
-"""Analysis tools — Claude's ears and theory check: `live_theory_analyze` reads the notes of one
+"""Analysis tools — audio and music theory: `live_theory_analyze` reads the notes of one
 or more MIDI clips and reports key, chords (with Roman numerals), out-of-key notes and clashes
 between parts; `live_audio_analyze` measures an audio file or audio clip (LUFS, peaks, spectral
 balance, stereo, tempo, key, energy over time) and can compare it with a reference track.
 
-The theory analysis is pure Python. The audio analysis runs on the machine of the DarkLive MCP
+The theory analysis is pure Python. The audio analysis runs on the machine of the Ableton Dark MCP
 server and needs the optional `audio` extra (numpy, scipy, soundfile, pyloudnorm); without it
 the tool answers with the install command.
 """
@@ -260,7 +260,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
 
         Args:
             file_path: an audio file (WAV, AIFF, FLAC, OGG, MP3) on the machine running the
-                DarkLive MCP server.
+                Ableton Dark MCP server.
             track, slot / clip: or an audio clip in Live — its sample file is analysed (the
                 whole file, not only the clip's loop region).
             reference: path of a reference track to compare with (same measurements, plus
@@ -318,7 +318,7 @@ def register(mcp: Any, bridge: BridgeClient) -> None:
         local = _local_file(file_path or "")
         if local is None:
             return tool_error(f"{file_path} does not exist on this machine (the one running "
-                              "the DarkLive MCP server)", type="not_found", cmd=cmd)
+                              "the Ableton Dark MCP server)", type="not_found", cmd=cmd)
         paths = [local]
         if reference is not None:
             ref_local = _local_file(reference)

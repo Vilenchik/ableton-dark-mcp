@@ -1,11 +1,11 @@
 ---
 name: darklive
-description: Control Ableton Live 12 through the DarkLive MCP tools (live_*). Use whenever the user wants to make, edit, arrange, mix or play music in Ableton Live - beats, drum patterns, basslines, chords, melodies, loading instruments/effects/VST/AU plug-ins (Serum 2 included), setting device parameters, clips, scenes, arrangement, automation, recording, bouncing, tempo, routing - or wants Splice samples in their Live set, or asks about their Live set, even if they just say "Ableton", "Live", "my track", "the DAW" or "music production".
+description: Control Ableton Live 12 through the Ableton Dark MCP tools (live_*). Use whenever the user wants to make, edit, arrange, mix or play music in Ableton Live - beats, drum patterns, basslines, chords, melodies, loading instruments/effects/VST/AU plug-ins (Serum 2 included), setting device parameters, clips, scenes, arrangement, automation, recording, bouncing, tempo, routing - or wants Splice samples in their Live set, or asks about their Live set, even if they just say "Ableton", "Live", "my track", "the DAW" or "music production".
 ---
 
-# Working in Ableton Live with DarkLive
+# Working in Ableton Live with Ableton Dark MCP
 
-DarkLive gives you ~186 `live_*` tools that drive a running Ableton Live 12 through its Live
+Ableton Dark MCP gives you 188 `live_*` tools that drive a running Ableton Live 12 through its Live
 Object Model. Every mutating call is **one undo step** in Live. You cannot hear the result
 directly - you work from notes, parameters, names, level meters (`live_mixer_meters`), the two
 analysis tools (`live_theory_analyze` for MIDI, `live_audio_analyze` for audio - section 4b) and
@@ -194,7 +194,7 @@ Generate or develop material instead of writing every note by hand (most write i
   ask the user to use the device's **Configure** button (`live_plugin_configure` waits).
 - Value formats differ per plug-in: Valhalla, Neoverb and RC-20 take display text ("6000 Hz",
   "30%"); iZotope often shows bare numbers - send `"-3"`, not `"-3 dB"`; ShaperBox takes only
-  0..1 (`normalized=true`). Full table: [PLUGINS.md](https://github.com/Vilenchik/ableton-mcp-darklive/blob/main/docs/PLUGINS.md).
+  0..1 (`normalized=true`). Full table: [PLUGINS.md](https://github.com/Vilenchik/ableton-dark-mcp/blob/main/docs/PLUGINS.md).
 - Plain plug-in load (no control needed): `live_browser_load("Serum 2", category="plugin",
   plugin_format="vst3", editor_open=false)`.
 - Racks: `live_rack_macros` (read + set macros), `live_drumrack_overview`, `live_drumrack_set_pad`,
@@ -202,7 +202,7 @@ Generate or develop material instead of writing every note by hand (most write i
 - Samples on disk: `live_sample_import(file_path, track, mode="session"|"arrangement"|"simpler")`,
   onto a pad with `note="C1"` (or `live_drumrack_set_pad(note, file_path=...)`); `.mid` files
   import as MIDI clips the same way. Paths are on the machine running Live; in LAN mode a file
-  that only exists on Claude's machine is sent over automatically (`live_sample_upload` does it
+  that only exists on the MCP server machine is sent over automatically (`live_sample_upload` does it
   explicitly, also for URLs).
 - Simpler: `live_simpler_get/set/action` (playback mode, warp, slices, crop, reverse,
   replace_sample).
@@ -215,7 +215,7 @@ Generate or develop material instead of writing every note by hand (most write i
 
 ## 6. Splice
 
-DarkLive does not search Splice; the official Splice MCP does (if its tools are missing:
+Ableton Dark MCP does not search Splice; the official Splice MCP does (if its tools are missing:
 `live_splice_setup_info`). Search there and present a few options first - **downloads cost the
 user's credits**. Then `live_splice_import_downloaded(files=[<paths Splice reported>], track=...,
 mode="session"|"arrangement"|"simpler"|"drum_rack")` and match tempo/key with `live_clip_set`
@@ -247,7 +247,7 @@ mode="session"|"arrangement"|"simpler"|"drum_rack")` and match tempo/key with `l
   button; A/B slot: `save_to_compare_slot`); Sampler zones/samples (use Simpler:
   `live_sample_import(mode="simpler")`); the Drum Sampler's sample (hot-swap the pad with a
   sample: `live_browser_hotswap(drum_pad=...)` puts a Simpler there). Details:
-  [LIVE_API_NOTES.md §12](https://github.com/Vilenchik/ableton-mcp-darklive/blob/main/docs/LIVE_API_NOTES.md).
+  [LIVE_API_NOTES.md §12](https://github.com/Vilenchik/ableton-dark-mcp/blob/main/docs/LIVE_API_NOTES.md).
 - `live_lom_*` and `live_eval_python` are escape hatches for things no curated tool covers
   (`live_commands` lists what the installed Remote Script supports; `live_command_call` runs such
   a bridge command directly). Use `live_lom_describe` to explore first; `live_eval_python` only

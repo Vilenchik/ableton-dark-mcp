@@ -1,4 +1,4 @@
-"""DarkLive — the Ableton Live 12 remote script that Claude talks to.
+"""DarkLive — the Ableton Live 12 remote script for the Ableton Dark MCP server.
 
 Live imports this package and calls :func:`create_instance` with its opaque
 ``c_instance`` object.  Everything else (TCP server, dispatcher, LOM access) is

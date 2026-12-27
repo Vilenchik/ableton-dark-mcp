@@ -1,4 +1,4 @@
-"""Audio file analysis for ``live_audio_analyze`` — the closest thing Claude has to ears.
+"""Audio file analysis for ``live_audio_analyze``.
 
 Measures what a producer listens for: loudness (LUFS, peaks, dynamics, clipping), spectral
 balance per band (sub ... air) with mix flags, stereo width / mono compatibility, tempo, key and
@@ -22,7 +22,7 @@ from .theory import NOTE_NAMES, detect_key
 __all__ = ["MissingDependency", "analyze_file", "compare", "INSTALL_HINT"]
 
 INSTALL_HINT = ('pip install "darklive-mcp[audio]"  (or: pip install numpy scipy soundfile '
-                'pyloudnorm) into the Python environment that runs the DarkLive MCP server')
+                'pyloudnorm) into the Python environment that runs the Ableton Dark MCP server')
 
 #: Longest stretch analysed in one go (seconds) — bounds memory (stereo float32 ~ 21 MB/min).
 MAX_SECONDS = 600.0

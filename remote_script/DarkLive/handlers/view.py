@@ -183,7 +183,7 @@ def _visibility(ctx):
 
 @command("view.selection", doc="Everything currently selected (track, scene, slot, clip, device...)")
 def view_selection(ctx):
-    """What the user (or Claude) has selected right now, in one call.
+    """What the user (or the client) has selected right now, in one call.
 
     Returns:
         {track, scene, clip_slot:{path,has_clip,clip_name?}, detail_clip,

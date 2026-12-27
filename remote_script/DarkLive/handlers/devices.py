@@ -302,7 +302,7 @@ def resolve_device(ctx, track=None, device=None):
 
     Raises:
         BridgeError: ``not_found`` / ``bad_args`` with the available device
-            names so Claude can correct itself.
+            names so the client can correct itself.
     """
     if isinstance(device, bool):
         raise BridgeError("bad_args", "device must be an index, a name or a LOM path")

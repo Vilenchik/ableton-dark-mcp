@@ -1,4 +1,4 @@
-"""Tiny CLI to talk to a running Live through DarkLive (dev tool, not a unit test).
+"""Tiny CLI to talk to a running Live through Ableton Dark MCP (dev tool, not a unit test).
 
 Examples::
 
@@ -61,7 +61,7 @@ def utf8_stdout(stream=None):
 
 def main(argv=None):
     utf8_stdout()
-    parser = argparse.ArgumentParser(description="Query a running Live via DarkLive")
+    parser = argparse.ArgumentParser(description="Query a running Live via Ableton Dark MCP")
     parser.add_argument("--host", default=os.environ.get("DARKLIVE_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("DARKLIVE_PORT", "9879")))
     parser.add_argument("--token", default=None)

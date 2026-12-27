@@ -1,11 +1,11 @@
 <div align="center">
 
-# DarkLive
+# Ableton Dark MCP
 
-### Make music in Ableton Live 12 by talking to Claude
+### Make music in Ableton Live 12 with any MCP client that supports stdio
 
-An MCP server that gives Claude (or any MCP client: Codex, Gemini CLI, Cursor, VS Code …) real hands inside Live: tracks, clips, MIDI, drums, chords,
-devices, plug-ins, automation, arrangement, mixing and audio analysis.
+Create MIDI clips, design Serum 2 patches, automate plug-ins, arrange tracks and analyze your mix.
+Connect from Codex, Cursor, Gemini CLI, Claude or another compatible client.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/downloads/)
@@ -17,7 +17,7 @@ devices, plug-ins, automation, arrangement, mixing and audio analysis.
 
 ## Highlights
 
-- **186 tools** — tracks, clips, notes, devices, browser, arrangement, routing, recording, plus raw Live Object Model access.
+- **188 tools** — tracks, clips, notes, devices, browser, arrangement, routing, recording, plus raw Live Object Model access.
 - **Musical input** — drums by pad name, chords from symbols or Roman numerals, values in dB, Hz, ms.
 - **Plug-ins without Configure** — Serum 2, Pro-Q 4, Ozone, Neutron, RC-20, ShaperBox, Valhalla ([list](docs/PLUGINS.md)).
 - **Analysis** — theory check for MIDI; LUFS, spectrum and stereo of a bounce, against a reference.
@@ -32,14 +32,15 @@ You need Ableton Live 12, Python 3.10+ and git.
 **1. Install**
 
 ```bash
-git clone https://github.com/Vilenchik/ableton-mcp-darklive.git DarkLive
-cd DarkLive
-./installers/install.sh
-# Windows: powershell -ExecutionPolicy Bypass -File installers\install.ps1
+git clone https://github.com/Vilenchik/ableton-dark-mcp.git
+cd ableton-dark-mcp
+./installers/install.sh --client generic
+# Windows: powershell -ExecutionPolicy Bypass -File installers\install.ps1 --client generic
 ```
 
-The installer puts DarkLive into Live and adds it to Claude Desktop and Claude Code by itself.
-Another AI app (Codex, Cursor, Gemini CLI …): [add the server to its MCP config](docs/INSTALL.md#other-mcp-clients).
+The installer sets up the Remote Script and the local MCP server.
+[Register the executable](docs/INSTALL.md#other-mcp-clients) as a stdio server named `darklive` in your client.
+For automatic Claude Desktop and Claude Code setup, omit `--client generic`.
 
 **2. Enable it in Ableton Live**
 
@@ -52,12 +53,12 @@ Another AI app (Codex, Cursor, Gemini CLI …): [add the server to its MCP confi
 
 Restart the AI app and ask: *"run live_status"*.
 
-**Or let an AI agent do it** — paste into Claude Code, Codex or another agent that runs commands:
+**Or let an AI agent do it** — paste this into an agent that can run local commands.
 
 ```text
-Install DarkLive (MCP server for Ableton Live): clone
-https://github.com/Vilenchik/ableton-mcp-darklive.git into ~/DarkLive and run its installer
-(installers/install.sh on macOS, installers\install.ps1 on Windows). If you are not Claude,
+Install Ableton Dark MCP: clone
+https://github.com/Vilenchik/ableton-dark-mcp.git into ~/ableton-dark-mcp and run its installer
+(installers/install.sh on macOS, installers\install.ps1 on Windows) with --client generic. Then
 add ~/.darklive/venv/bin/darklive-mcp (Windows: %USERPROFILE%\.darklive\venv\Scripts\darklive-mcp.exe)
 to your MCP config as "darklive". Then tell me what is left to do in Ableton Live.
 ```
@@ -66,7 +67,7 @@ Problems: [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md). All options: [INSTALL.m
 
 ## What you can ask
 
-Write the way you would brief a producer. Claude picks the tools; every step is one undo in Live.
+Write the way you would brief a producer. Your agent picks the tools. You can undo changes in Live.
 
 **A beat from scratch**
 
@@ -107,17 +108,17 @@ Write the way you would brief a producer. Claude picks the tools; every step is 
 
 ```mermaid
 flowchart LR
-    A["You<br/>write a request"] --> B["AI app<br/>Claude, Codex, Cursor …"]
-    B -- "MCP" --> C["DarkLive server<br/>on your computer"]
+    A["You<br/>write a request"] --> B["MCP client<br/>stdio"]
+    B -- "MCP" --> C["Ableton Dark MCP<br/>on your computer"]
     C -- "local connection<br/>with a token" --> D["DarkLive script<br/>inside Ableton Live"]
     D --> E["Your Live set<br/>tracks, clips, devices"]
 ```
 
-DarkLive has two parts:
+Ableton Dark MCP has two parts:
 
 - **A script inside Live** (`remote_script/`). Live loads it like the script for a MIDI
   controller. It carries out commands in your set: create a track, write notes, turn a knob.
-- **An MCP server** (`mcp_server/`). It gives your AI app 186 tools such as `live_tracks_create` or
+- **An MCP server** (`mcp_server/`). It gives your AI app 188 tools such as `live_tracks_create` or
   `live_clip_write_chords` and passes each call to the script in Live.
 
 Example: you ask for *"a pad playing Am–F–C–G"*. The AI app calls `live_browser_load` to load a
@@ -128,7 +129,7 @@ Technical details: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [PROTOCOL.md](docs
 
 ## Tools
 
-186 tools. Full list with arguments: [docs/TOOLS.md](docs/TOOLS.md).
+188 tools. Full list with arguments: [docs/TOOLS.md](docs/TOOLS.md).
 
 | Area | What the AI can do |
 |---|---|
@@ -151,7 +152,7 @@ Ask for plug-ins the way you ask for Live's own devices: by name, with real unit
 > and finish the master with Ozone 12 Maximizer at -1 dB ceiling.
 
 Live normally hides a plug-in's parameters until you add them by hand with *Configure*.
-DarkLive does that for you.
+Ableton Dark MCP does that for you.
 
 | Plug-in | What you get |
 |---|---|
@@ -164,7 +165,7 @@ Details: [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ### Serum 2: full sound design
 
-Describe the sound and Claude builds the whole patch, not just a few knobs: oscillators and
+Describe the sound and your agent can build a complete patch with oscillators and
 wavetables, filters, envelopes, LFOs, the mod matrix, the FX rack, Global settings and named
 macros. The patch loads on a track and is saved as a `.SerumPreset` you can open in Serum.
 
@@ -172,7 +173,7 @@ macros. The patch loads on a track and is saved as a `.SerumPreset` you can open
 > an LFO on the wavetable position, dotted 1/8 delay and a big reverb. Put cutoff and FX mix on macros.
 
 - **Learn from presets.** `live_serum_describe` reads any Serum 2 preset, factory ones included,
-  so Claude can start from a sound you like.
+  so your agent can start from a sound you like.
 - **Musical values.** `"800 Hz"`, `"-6 dB"`, `"1/8D"`, `"20 ms"`: no raw 0..1 numbers.
 - **Part of a chain.** In `live_chain_apply` a Serum patch is one step, next to your effects.
 
@@ -195,7 +196,7 @@ State format: [docs/SERUM2_STATE.md](docs/SERUM2_STATE.md).
 
 ## Limitations
 
-Live's API does not allow some things, so DarkLive cannot do them either:
+Live's API does not allow some things, so the server cannot do them either:
 
 - save the set, export audio, freeze or flatten — a section can be bounced to a track in real time
   with `live_record_resample`;

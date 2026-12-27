@@ -1,4 +1,4 @@
-"""DarkLive MCP tool modules (auto-discovered) and the helpers every module uses.
+"""Ableton Dark MCP tool modules (auto-discovered) and the helpers every module uses.
 
 **Contract for every file in this package** (`transport.py`, `tracks.py`, `clips.py`, ...)::
 
@@ -23,7 +23,7 @@ Rules:
   `{"error": ..., "type": ...}` dict from `bridge_call`, never both shapes in one schema.
 - Never let an exception escape a tool. `bridge_call` already converts every `BridgeError` into
   the friendly dict; wrap your own validation in `tool_error(...)` for the same shape.
-- Keep results compact — Claude pays for every token. Offer `detail`/`limit`/`offset` arguments
+- Keep results compact — long responses consume context. Offer `detail`/`limit`/`offset` arguments
   instead of dumping everything.
 """
 
@@ -103,7 +103,7 @@ def confirm_gate(
 
     With ``confirm`` false nothing changes: the tool answers with what it *would* delete
     (read from Live through ``preview`` when given, so a wrong target shows up as an error
-    before anything is lost) and ``confirm_required: true``. Claude shows that to the user and
+    before anything is lost) and ``confirm_required: true``. The client shows that to the user and
     calls the tool again with ``confirm=true`` only after the user agreed.
 
     Returns ``None`` when the caller may go ahead, otherwise the answer to return.

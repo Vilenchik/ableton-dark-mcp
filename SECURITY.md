@@ -11,7 +11,7 @@ Please **do not open a public issue**. Report it privately through GitHub:
 setup (local or LAN mode, `allow_eval`, token set or not) and steps to reproduce. You will get an
 answer within 7 days.
 
-## What DarkLive exposes
+## What Ableton Dark MCP exposes
 
 The Remote Script inside Ableton Live opens a TCP port (default `127.0.0.1:9879`). Anything that
 can talk to it can change the open Live set, so these protections are on by default:

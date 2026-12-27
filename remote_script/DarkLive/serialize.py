@@ -14,7 +14,7 @@ Detail levels:
 
 Rules: never serialise raw LOM objects, never include listeners, catch
 per-attribute exceptions and omit what fails.  Every summary carries the
-canonical ``path`` so Claude can navigate straight on with ``lom.*``.
+canonical ``path`` so the client can navigate straight on with ``lom.*``.
 """
 
 from . import compat
@@ -578,7 +578,7 @@ def summarize_device(device, detail, ctx):
 
 
 def summarize_parameter(parameter, detail, ctx):
-    """DeviceParameter summary — always includes min/max so Claude can clamp."""
+    """DeviceParameter summary — always includes min/max so the client can clamp."""
     get = compat.safe_getattr
     path = path_for(parameter, ctx)
     value = get(parameter, "value")

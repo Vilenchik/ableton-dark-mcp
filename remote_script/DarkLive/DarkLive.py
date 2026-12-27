@@ -109,7 +109,7 @@ class Context(object):
     Helpers: :meth:`resolve`, :meth:`path_of`, :meth:`summarize`, :meth:`get`,
     :meth:`set`, :meth:`call`, :meth:`log`, :meth:`has`, plus the argument
     coercers :meth:`track`, :meth:`scene`, :meth:`clip_slot`, :meth:`clip`,
-    :meth:`device` and :meth:`parameter` that turn the loose arguments Claude
+    :meth:`device` and :meth:`parameter` that turn the loose arguments the client
     sends (an index, a name or a path) into real LOM objects.
     """
 

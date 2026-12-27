@@ -987,7 +987,7 @@ def test_too_many_clients_is_reported_not_mistaken_for_live_down() -> None:
             assert "too many clients" in err.message
             assert late.connected is False  # the server closes it; so does the client
             text = friendly_error(err, fake.endpoint)
-            assert "max_clients" in text and "Close other Claude sessions" in text
+            assert "max_clients" in text and "Close other MCP sessions" in text
             assert "is Live running" not in text
             late.close()
         assert fake.rejected == 3

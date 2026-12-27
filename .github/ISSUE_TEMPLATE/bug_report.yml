@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in DarkLive does not work as described
+description: Something in Ableton Dark MCP does not work as described
 labels: [bug]
 body:
   - type: markdown
@@ -18,7 +18,7 @@ body:
     id: status
     attributes:
       label: Output of live_status
-      description: Ask the AI to run `live_status` and paste the result (it shows both DarkLive versions).
+      description: Run `live_status` in your MCP client. If the server cannot start, paste the startup error with secrets removed.
       render: json
     validations:
       required: true
@@ -39,11 +39,12 @@ body:
   - type: input
     id: client
     attributes:
-      label: MCP client
-      placeholder: Claude Desktop, Claude Code, Codex, Cursor …
+      label: MCP client and version
+      description: Include the setup method (manual stdio with `--client generic`, automatic Claude setup, or custom).
+      placeholder: Codex, Gemini CLI, Cursor, Claude Desktop, Claude Code …
   - type: textarea
     id: log
     attributes:
       label: DarkLive lines from Live's Log.txt
-      description: "[Where to find Log.txt](https://github.com/Vilenchik/ableton-mcp-darklive/blob/main/docs/TROUBLESHOOTING.md#where-is-logtxt)"
+      description: "[Where to find Log.txt](https://github.com/Vilenchik/ableton-dark-mcp/blob/main/docs/TROUBLESHOOTING.md#where-is-logtxt)"
       render: text

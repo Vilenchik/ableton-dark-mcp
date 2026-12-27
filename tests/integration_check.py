@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DarkLive integration check against a REAL, running Ableton Live (stdlib only).
+"""Ableton Dark MCP integration check against a REAL, running Ableton Live (stdlib only).
 
 This is not a unit test (pytest does not collect it: the name does not start with ``test_``).
 Run it by hand on the Live machine -- or from another machine in LAN mode -- after installing:
@@ -712,7 +712,7 @@ def _with_size(value: Any) -> Tuple[Any, str]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="integration_check.py",
-        description="Check a running Ableton Live + DarkLive end to end (cleans up after itself).")
+        description="Check a running Ableton Live + Ableton Dark MCP end to end (cleans up after itself).")
     parser.add_argument("--host", default=os.environ.get("DARKLIVE_HOST", DEFAULT_HOST))
     parser.add_argument("--port", type=int,
                         default=int(os.environ.get("DARKLIVE_PORT", DEFAULT_PORT)))
@@ -754,7 +754,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     report = Report(quiet=args.json)
     client = Client(args.host, args.port, token, args.timeout)
     if not args.json:
-        print("DarkLive integration check -> %s:%d (token %s)%s" % (
+        print("Ableton Dark MCP integration check -> %s:%d (token %s)%s" % (
             args.host, args.port, "set" if token else "none",
             ", read-only" if args.read_only else ""))
     try:

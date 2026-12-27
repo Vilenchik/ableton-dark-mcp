@@ -1,4 +1,4 @@
-"""DarkLive MCP server — Claude's control surface for Ableton Live 12.
+"""Ableton Dark MCP server — a stdio interface to Ableton Live 12.
 
 Public API::
 

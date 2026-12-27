@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to DarkLive. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+All notable changes to Ableton Dark MCP. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/). The MCP server (`darklive-mcp`) and the
 Remote Script share one version number.
 
@@ -148,5 +148,5 @@ First release.
   `allow_eval` off by default, `read_only` mode, LAN mode refuses to start without a token.
 - Installers for Windows and macOS (Claude Desktop and Claude Code set up automatically).
 
-[Unreleased]: https://github.com/Vilenchik/ableton-mcp-darklive/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/Vilenchik/ableton-mcp-darklive/releases/tag/v0.1.0
+[Unreleased]: https://github.com/Vilenchik/ableton-dark-mcp/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Vilenchik/ableton-dark-mcp/releases/tag/v0.1.0

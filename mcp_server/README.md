@@ -1,11 +1,11 @@
-# darklive-mcp
+# Ableton Dark MCP
 
-The MCP server half of **DarkLive**: it exposes Ableton Live 12 to Claude (Claude Code, Claude
-Desktop, any MCP client) over stdio, and talks to the `DarkLive` Remote Script running inside
-Live over TCP (JSON lines, `docs/PROTOCOL.md`).
+[**Ableton Dark MCP**](https://github.com/Vilenchik/ableton-dark-mcp) connects any MCP client that supports stdio to Ableton Live 12.
+The server communicates with the `DarkLive` Remote Script inside Live over TCP
+(JSON lines, `docs/PROTOCOL.md`).
 
 ```
-Claude  ──stdio(MCP)──>  darklive-mcp  ──TCP 9879 JSON-lines──>  Ableton Live 12
+MCP client ──stdio──> darklive-mcp  ──TCP 9879 JSON-lines──>  Ableton Live 12
                                           <──UDP 9889 beacons────
 ```
 
@@ -28,13 +28,17 @@ darklive-mcp --host 192.168.1.20 --token abc123  # Live on another machine (LAN 
 darklive-mcp --log-level DEBUG                   # troubleshooting; logs go to stderr
 ```
 
-Register it with Claude Code:
+Configure your MCP client to launch `darklive-mcp` over stdio with no arguments.
+Use the full executable path if the client cannot find it on PATH.
+
+For clients with a command-line setup, run the matching command.
 
 ```bash
+codex mcp add darklive -- darklive-mcp
 claude mcp add darklive -- darklive-mcp
 ```
 
-or in `claude_desktop_config.json`:
+For clients that use an `mcpServers` JSON object, add this entry.
 
 ```json
 { "mcpServers": { "darklive": { "command": "darklive-mcp", "args": [] } } }

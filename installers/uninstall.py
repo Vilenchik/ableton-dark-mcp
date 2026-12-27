@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DarkLive uninstaller for macOS and Windows (standard library only, Python 3.9+).
+"""Ableton Dark MCP uninstaller for macOS and Windows (standard library only, Python 3.9+).
 
 Reverses ``install.py``, guided by ``~/.darklive/install.json`` (falls back to auto-detection
 when the manifest is missing):
@@ -14,7 +14,7 @@ when the manifest is missing):
    ``pip uninstall darklive-mcp`` when it was installed with ``--no-venv``. On Windows a running
    Claude Desktop / Claude Code keeps the venv's files locked: the uninstaller then says so, keeps
    the install record and finishes the other steps -- quit Claude and run it again.
-5. Removes the DarkLive skill from ``~/.claude/skills/darklive`` and
+5. Removes the Ableton Dark MCP skill from ``~/.claude/skills/darklive`` and
    ``~/.darklive/darklive-skill.zip`` (unless ``--keep-skill``).
 6. Deletes ``~/.darklive/config.json`` (unless ``--keep-config``) and the manifest.
 
@@ -79,7 +79,7 @@ class Uninstaller(Ops):
         except ConfigError as error:
             self.info("%s -- falling back to auto-detection" % error)
             manifest = {}
-        self.out("DarkLive uninstaller %s -- %s%s" % (
+        self.out("Ableton Dark MCP uninstaller %s -- %s%s" % (
             __version__, self.host.os_label, " -- DRY RUN, nothing is removed" if self.dry else ""))
         if not manifest:
             self.info("no install record at %s -- detecting what to remove" % manifest_file)
@@ -110,7 +110,7 @@ class Uninstaller(Ops):
             self.warn("could not remove %s %s (%s) -- files in it are in use" % (what, path, error))
             self.manual.append(
                 "Quit Claude Desktop completely (tray/menu bar icon {a} Quit) and every Claude "
-                "Code session that uses DarkLive (and Live, for the Remote Script), then run "
+                "Code session that uses Ableton Dark MCP (and Live, for the Remote Script), then run "
                 "the uninstaller again to remove {path}.".format(a=self.arrow, path=path))
             return False
         return True
@@ -154,7 +154,7 @@ class Uninstaller(Ops):
                                .format(a=self.arrow))
 
     def clean_claude_desktop(self, manifest: Dict[str, Any]) -> None:
-        self.step("Removing DarkLive from Claude Desktop")
+        self.step("Removing Ableton Dark MCP from Claude Desktop")
         paths: List[Path] = []
         if self.args.desktop_config:
             paths.append(Path(os.path.expanduser(self.args.desktop_config)))
@@ -187,7 +187,7 @@ class Uninstaller(Ops):
                     del servers[SPLICE_NAME]
                     changed = True
                 else:
-                    self.info("%s: the \"splice\" entry was not written by DarkLive -- kept"
+                    self.info("%s: the \"splice\" entry was not written by Ableton Dark MCP -- kept"
                               % path)
             if not changed:
                 self.info("%s: nothing to remove" % path)
@@ -205,14 +205,14 @@ class Uninstaller(Ops):
     def clean_claude_code(self, manifest: Dict[str, Any]) -> None:
         """``claude mcp remove --scope user darklive``; ``splice`` too with ``--remove-splice``,
         but only when the install record says the installer added it (never a Splice
-        registration that existed before DarkLive)."""
-        self.step("Removing DarkLive from Claude Code")
+        registration that existed before Ableton Dark MCP)."""
+        self.step("Removing Ableton Dark MCP from Claude Code")
         names = [MCP_NAME]
         if self.args.remove_splice:
             if manifest.get("splice_claude_code_added"):
                 names.append(SPLICE_NAME)
             else:
-                self.info("`%s` in Claude Code was not added by the DarkLive installer (or there "
+                self.info("`%s` in Claude Code was not added by the Ableton Dark MCP installer (or there "
                           "is no install record) -- kept. Remove it yourself with: %s"
                           % (SPLICE_NAME, self.host.quote(["claude", "mcp", "remove", "--scope",
                                                            "user", SPLICE_NAME])))
@@ -221,7 +221,7 @@ class Uninstaller(Ops):
             commands = [self.host.quote(["claude", "mcp", "remove", "--scope", "user", name])
                         for name in names]
             self.info("the Claude Code CLI (`claude`) is not on PATH -- if you registered "
-                      "DarkLive there, run: %s" % " ; ".join(commands))
+                      "Ableton Dark MCP there, run: %s" % " ; ".join(commands))
             return
         for name in names:
             result = self.run([claude, "mcp", "remove", "--scope", "user", name], timeout=120.0)
@@ -252,15 +252,15 @@ class Uninstaller(Ops):
             else:
                 self.warn("`pip uninstall %s` failed:\n%s" % (MCP_DIST, inst.tail(result.output)))
         else:
-            self.info("no DarkLive virtual environment found (%s)" % venv)
+            self.info("no Ableton Dark MCP virtual environment found (%s)" % venv)
 
     def remove_skill(self, manifest: Dict[str, Any]) -> None:
         """Remove the Claude Code skill copy and the Claude Desktop skill zip the installer made.
 
-        Only a folder that really is the DarkLive skill is deleted; a symlink/junction
+        Only a folder that really is the Ableton Dark MCP skill is deleted; a symlink/junction
         (developer setup) is left alone, like the installer does.
         """
-        self.step("Removing the DarkLive skill")
+        self.step("Removing the Ableton Dark MCP skill")
         folders: List[Path] = []
         if manifest.get("skill_dir"):
             folders.append(Path(manifest["skill_dir"]))
@@ -278,20 +278,20 @@ class Uninstaller(Ops):
                     if self.delete_tree_or_explain(folder, "the skill"):
                         self.removed.append(str(folder))
                 else:
-                    self.warn("%s is not the DarkLive skill -- left alone" % folder)
+                    self.warn("%s is not the Ableton Dark MCP skill -- left alone" % folder)
         zip_path = Path(manifest["skill_zip"]) if manifest.get("skill_zip") \
             else inst.skill_zip_path(self.host)
         if zip_path.is_file():
             found = True
             self.delete_file(zip_path)
             self.removed.append(str(zip_path))
-            self.manual.append("Claude Desktop: if you uploaded the DarkLive skill, remove it in "
+            self.manual.append("Claude Desktop: if you uploaded the Ableton Dark MCP skill, remove it in "
                                "Settings {a} Capabilities {a} Skills.".format(a=self.arrow))
         if not found:
             self.info("not installed (looked in: %s)" % ", ".join(str(f) for f in folders))
 
     def remove_user_files(self, manifest_file: Path) -> None:
-        self.step("Removing DarkLive settings")
+        self.step("Removing Ableton Dark MCP settings")
         config = inst.user_config_path(self.host)
         if self.args.keep_config:
             self.info("--keep-config: %s kept (it holds host/port/token)" % config)
@@ -317,7 +317,7 @@ class Uninstaller(Ops):
         line = "=" * 72
         self.out("")
         self.out(line)
-        self.out(" DarkLive %s" % ("dry run finished (nothing removed)" if self.dry
+        self.out(" Ableton Dark MCP %s" % ("dry run finished (nothing removed)" if self.dry
                                      else "uninstalled"))
         self.out(line)
         if self.keep_manifest:
@@ -334,7 +334,7 @@ class Uninstaller(Ops):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="uninstall.py",
-        description="Remove DarkLive (Remote Script, MCP server, Claude registrations).")
+        description="Remove Ableton Dark MCP (Remote Script, MCP server, Claude registrations).")
     parser.add_argument("--dry-run", action="store_true", help="print every action, remove nothing")
     parser.add_argument("--remote-scripts-dir", metavar="DIR",
                         help="Live's 'Remote Scripts' folder (default: from the install record / "
@@ -356,7 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--keep-venv", action="store_true",
                         help="keep the MCP server's virtual environment")
     parser.add_argument("--keep-skill", dest="skill", action="store_false",
-                        help="keep the DarkLive skill in ~/.claude/skills and its zip")
+                        help="keep the Ableton Dark MCP skill in ~/.claude/skills and its zip")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
     return parser
 

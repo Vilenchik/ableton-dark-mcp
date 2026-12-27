@@ -1,4 +1,4 @@
-"""Configuration for the DarkLive MCP server.
+"""Configuration for the Ableton Dark MCP server.
 
 Precedence (highest first), per ``docs/ARCHITECTURE.md`` §7:
 
@@ -23,7 +23,7 @@ token that belongs to another Live — only ``--token``/``DARKLIVE_TOKEN`` apply
 Loopback names (``localhost``, ``127.x.x.x``, ``::1``) count as one host.
 
 `live_connect(..., persist=True)` writes the chosen endpoint back with :func:`save_config`, so the
-next Claude session reaches the same Live without arguments.
+next MCP session reaches the same Live without arguments.
 """
 
 from __future__ import annotations

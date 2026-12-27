@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""DarkLive installer for macOS and Windows (standard library only, Python 3.9+).
+"""Ableton Dark MCP installer for macOS and Windows (standard library only, Python 3.9+).
 
 What it does -- every step is idempotent, so run it again after ``git pull`` to update:
 
@@ -17,10 +17,10 @@ What it does -- every step is idempotent, so run it again after ``git pull`` to 
    token).
 5. Installs the MCP server (``pip install -e mcp_server``) into ``~/.darklive/venv`` (or with
    ``--uv``, ``--python``, ``--no-venv``) and locates the ``darklive-mcp`` executable.
-6. Registers it in Claude Desktop (``claude_desktop_config.json``, merged -- other servers are
+6. By default, registers it in Claude Desktop (``claude_desktop_config.json``, merged -- other servers are
    never touched) and in Claude Code (``claude mcp add --scope user``), plus the official Splice
    MCP (``https://mcp.splice.com/mcp``) unless ``--no-splice``.
-7. Installs the DarkLive skill (``.claude/skills/darklive``) for Claude Code in
+7. Installs the Ableton Dark MCP skill (``skills/darklive``) for Claude Code in
    ``~/.claude/skills/darklive`` and builds ``~/.darklive/darklive-skill.zip`` to upload
    in Claude Desktop (Settings -> Capabilities -> Skills), unless ``--no-skill``.
 8. Writes ``~/.darklive/install.json`` (what was installed where, used by ``uninstall.py``)
@@ -29,9 +29,10 @@ What it does -- every step is idempotent, so run it again after ``git pull`` to 
 Examples::
 
     python installers/install.py                    # Live and Claude on this machine
-    python installers/install.py --network          # also accept Claude from the LAN
+    python installers/install.py --client generic  # manual MCP setup, no Claude writes
+    python installers/install.py --network          # also accept clients from the LAN
     python installers/install.py --local            # back to this machine only (undo --network/--pair)
-    python installers/install.py --pair 192.168.1.20 --token <token>   # Claude here, Live there
+    python installers/install.py --pair 192.168.1.20 --token <token>   # MCP client here, Live there
     python installers/install.py --dry-run          # print every action, write nothing
 """
 
@@ -59,7 +60,7 @@ __version__ = "0.1.0"
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPT_SOURCE = REPO_ROOT / "remote_script" / "DarkLive"
 MCP_SOURCE = REPO_ROOT / "mcp_server"
-SKILL_SOURCE = REPO_ROOT / ".claude" / "skills" / "darklive"
+SKILL_SOURCE = REPO_ROOT / "skills" / "darklive"
 
 SCRIPT_NAME = "DarkLive"
 MCP_NAME = "darklive"
@@ -305,7 +306,7 @@ def skill_zip_path(host: Host) -> Path:
 
 
 def is_darklive_skill(folder: Path) -> bool:
-    """True when ``folder`` holds the DarkLive skill (``SKILL.md`` with ``name: darklive``)."""
+    """True when ``folder`` holds the Ableton Dark MCP skill (``SKILL.md`` with ``name: darklive``)."""
     try:
         text = (folder / "SKILL.md").read_text(encoding="utf-8-sig")
     except OSError:
@@ -860,18 +861,26 @@ class Installer(Ops):
         self.write_user_config()
         if self.args.mcp:
             self.mcp_command = self.install_mcp_server()
-            if self.args.desktop:
-                self.register_claude_desktop()
-            if self.args.claude_code:
-                self.register_claude_code()
-            if self.args.skill:
-                self.install_skill()
+            if self.args.client == "generic":
+                command, argv = self.mcp_command
+                self.manual.append("MCP server command (stdio): " + self.host.quote([command] + argv))
+                if self.args.skill:
+                    self.manual.append("Ableton Dark MCP skill source: %s" % SKILL_SOURCE)
+            else:
+                if self.args.desktop:
+                    self.register_claude_desktop()
+                if self.args.claude_code:
+                    self.register_claude_code()
+                if self.args.skill:
+                    self.install_skill()
         self.write_manifest()
         self.checklist()
         return 0
 
     def validate(self) -> None:
         args = self.args
+        if args.client == "generic" and args.dark_electronics == "claude":
+            raise InstallError("--client generic conflicts with --dark-electronics claude")
         if args.dark_electronics_dir is not None and not args.dark_electronics:
             raise InstallError("--dark-electronics-dir requires --dark-electronics codex or claude")
         if args.port is not None and not 1 <= args.port <= 65535:
@@ -895,20 +904,20 @@ class Installer(Ops):
         if args.no_venv and args.venv_dir:
             raise InstallError("--no-venv and --venv-dir contradict each other")
         if args.remote_script and not (SCRIPT_SOURCE / "__init__.py").is_file():
-            raise InstallError("%s is missing -- run the installer from a complete DarkLive "
+            raise InstallError("%s is missing -- run the installer from a complete Ableton Dark MCP "
                                "checkout" % SCRIPT_SOURCE)
         if args.mcp and not (MCP_SOURCE / "pyproject.toml").is_file():
-            raise InstallError("%s is missing -- run the installer from a complete DarkLive "
+            raise InstallError("%s is missing -- run the installer from a complete Ableton Dark MCP "
                                "checkout" % (MCP_SOURCE / "pyproject.toml"))
 
     def header(self) -> None:
-        self.out("DarkLive installer %s -- %s, Python %s%s" % (
+        self.out("Ableton Dark MCP installer %s -- %s, Python %s%s" % (
             __version__, self.host.os_label, ".".join(map(str, sys.version_info[:3])),
             " -- DRY RUN, nothing is written" if self.dry else ""))
         self.info("repository: %s" % REPO_ROOT)
         previous_repo = self.previous_manifest.get("repo")
         if previous_repo and previous_repo != str(REPO_ROOT):
-            self.info("the previous install came from %s -- DarkLive now runs from this folder "
+            self.info("the previous install came from %s -- Ableton Dark MCP now runs from this folder "
                       "(keep it where it is: the MCP server is an editable install)"
                       % previous_repo)
 
@@ -1128,7 +1137,7 @@ class Installer(Ops):
 
     # -- MCP server ----------------------------------------------------------
     def install_mcp_server(self) -> Tuple[str, List[str]]:
-        self.step("Installing the DarkLive MCP server (%s)" % MCP_DIST)
+        self.step("Installing the Ableton Dark MCP server (%s)" % MCP_DIST)
         args = self.args
         uv = None
         if args.uv:
@@ -1249,7 +1258,7 @@ class Installer(Ops):
             if not self._venv_is_ours(venv):
                 raise InstallError(
                     "%s is not usable for the MCP server (%s) and was not created by the "
-                    "DarkLive installer -- it is left alone. Fix or remove it, or pass another "
+                    "Ableton Dark MCP installer -- it is left alone. Fix or remove it, or pass another "
                     "--venv-dir." % (venv, problem or "no python in it"))
             self.info("%s is unusable (%s) -- recreating it" % (venv, problem or "no python"))
             try:
@@ -1258,7 +1267,7 @@ class Installer(Ops):
                 raise InstallError(
                     "could not remove the old virtual environment %s (%s). It is probably in "
                     "use: quit Claude Desktop (tray/menu bar icon -> Quit) and every Claude Code "
-                    "session that uses DarkLive, then run the installer again." % (venv, error))
+                    "session that uses Ableton Dark MCP, then run the installer again." % (venv, error))
         self.ensure_dir(venv.parent)
         if uv:
             base = self.find_python(self.args.python, required=False)
@@ -1402,7 +1411,7 @@ class Installer(Ops):
             self.write_json(path, updated, backup=True)
             self.manifest["desktop_configs"].append(str(path))
         self.manual.append("Quit Claude Desktop completely (tray/menu bar icon {a} Quit) and start "
-                           "it again so it loads DarkLive.".format(a=self.arrow))
+                           "it again so it loads Ableton Dark MCP.".format(a=self.arrow))
 
     def splice_desktop_entry(self) -> Optional[Dict[str, Any]]:
         """Claude Desktop entry bridging the remote Splice MCP through ``npx mcp-remote``."""
@@ -1520,14 +1529,14 @@ class Installer(Ops):
                                % (source, dest, error)) from error
 
     def install_skill(self) -> None:
-        """Deploy the DarkLive skill for Claude Code and package it for Claude Desktop.
+        """Deploy the Ableton Dark MCP skill for Claude Code and package it for Claude Desktop.
 
         Claude Code: a copy in ``~/.claude/skills/darklive`` (``$CLAUDE_CONFIG_DIR/skills``),
         so the workflow is active outside this repository too. A link there (developer setup)
         or a foreign folder of that name is left alone. Claude Desktop cannot read that folder:
         it gets ``~/.darklive/darklive-skill.zip`` plus the upload step in the checklist.
         """
-        self.step("Installing the DarkLive skill (production workflow for Claude)")
+        self.step("Installing the Ableton Dark MCP skill (production workflow for Claude)")
         source_files = tree_files(SKILL_SOURCE)
         if "SKILL.md" not in source_files:
             self.warn("%s is missing -- the skill is not installed" % (SKILL_SOURCE / "SKILL.md"))
@@ -1536,7 +1545,7 @@ class Installer(Ops):
         if is_link_or_junction(dest):
             self.info("%s is a symlink/junction (developer setup) -- left as it is" % dest)
         elif dest.exists() and not (dest.is_dir() and is_darklive_skill(dest)):
-            self.warn("%s exists but is not the DarkLive skill -- left alone (pass --no-skill "
+            self.warn("%s exists but is not the Ableton Dark MCP skill -- left alone (pass --no-skill "
                       "to silence this)" % dest)
         elif dest.is_dir() and tree_files(dest) == source_files:
             self.info("unchanged: %s" % dest)
@@ -1583,8 +1592,10 @@ class Installer(Ops):
                     "skill_dir", "skill_zip"):
             if not data.get(key) and previous.get(key):
                 data[key] = previous[key]
-        if not self.args.mcp:
-            for key in ("uv", "splice_claude_code", "splice_claude_code_added", "claude_code"):
+        if not self.args.mcp and previous.get("uv"):
+            data["uv"] = True
+        if not self.args.mcp or self.args.client == "generic":
+            for key in ("splice_claude_code", "splice_claude_code_added", "claude_code"):
                 if previous.get(key):
                     data[key] = previous[key]
         data["installed_at"] = datetime.datetime.now().isoformat(timespec="seconds")
@@ -1597,7 +1608,7 @@ class Installer(Ops):
         line = "=" * 72
         self.out("")
         self.out(line)
-        self.out(" DarkLive %s -- next steps" % ("dry run finished" if self.dry else "installed"))
+        self.out(" Ableton Dark MCP %s -- next steps" % ("dry run finished" if self.dry else "installed"))
         self.out(line)
         number = 1
         if self.script_dir is not None:
@@ -1611,7 +1622,7 @@ class Installer(Ops):
         for item in self.manual:
             self.out(" %d. %s" % (number, item))
             number += 1
-        self.out(" %d. Verify: ask Claude to \"run live_status\" (expect connected: true), or run"
+        self.out(" %d. Verify: ask your MCP client to \"run live_status\" (expect connected: true), or run"
                  % number)
         self.out("    %s" % self.host.quote(
             [Path(sys.executable).name if not self.host.is_windows else "py",
@@ -1632,24 +1643,24 @@ class Installer(Ops):
             self.out("")
             self.out(" LAN mode: Live accepts connections on port %d from other machines."
                      % settings["port"])
-            self.out("   On the machine that runs Claude:")
-            self.out("     python installers/install.py --pair %s --port %d --token %s"
-                     % (ip, settings["port"],
+            self.out("   On the machine that runs your MCP client:")
+            self.out("     python installers/install.py%s --pair %s --port %d --token %s"
+                     % (" --client generic" if args.client == "generic" else "", ip, settings["port"],
                         self.token if args.show_token else "<the token from config.json>"))
             for hint in live_machine_network_hints(self.host, settings["port"], a):
                 self.out("   " + hint)
         if settings["mcp_host"] not in LOCAL_HOSTS:
             self.out("")
             if args.pair:
-                self.out(" Paired: Claude here controls Live at %s:%d. That machine must be "
+                self.out(" Paired: Your MCP client controls Live at %s:%d. That machine must be "
                          "installed with --network and the same token."
                          % (settings["mcp_host"], settings["mcp_port"]))
             else:
-                self.out(" Claude here controls Live at %s:%d (kept from the previous install; "
+                self.out(" Your MCP client controls Live at %s:%d (kept from the previous install; "
                          "--local points it back at this machine)."
                          % (settings["mcp_host"], settings["mcp_port"]))
             self.out("   Switch at runtime with live_discover / live_connect (docs/NETWORK.md).")
-            for hint in claude_machine_network_hints(self.host, a):
+            for hint in client_machine_network_hints(self.host, a):
                 self.out("   " + hint)
         if self.warnings:
             self.out("")
@@ -1678,13 +1689,13 @@ def live_machine_network_hints(host: Host, port: int, arrow: str = "->") -> List
         hints.append("macOS 15+: allow Ableton Live in System Settings {a} Privacy & Security "
                      "{a} Local Network, or its discovery beacon never leaves this Mac."
                      .format(a=arrow))
-    hints.append("The Claude machine needs INCOMING UDP %d only for live_discover "
+    hints.append("The MCP client machine needs INCOMING UDP %d only for live_discover "
                  "(docs/NETWORK.md)." % DEFAULT_BEACON_PORT)
     return hints
 
 
-def claude_machine_network_hints(host: Host, arrow: str = "->") -> List[str]:
-    """Firewall/permission notes for the machine that runs Claude against a Live elsewhere.
+def client_machine_network_hints(host: Host, arrow: str = "->") -> List[str]:
+    """Firewall/permission notes for the machine that runs an MCP client against a Live elsewhere.
 
     The MCP server connects out (TCP) and, for ``live_discover``, RECEIVES the UDP beacon.
     """
@@ -1695,7 +1706,7 @@ def claude_machine_network_hints(host: Host, arrow: str = "->") -> List[str]:
                 "     (or skip discovery and use live_connect with the IP)."
                 % (DEFAULT_BEACON_PORT, DEFAULT_BEACON_PORT)]
     if host.is_mac:
-        return ["macOS 15+: give Claude Desktop -- or the terminal app that runs Claude Code -- "
+        return ["macOS 15+: give the MCP client or its terminal app "
                 "access in System Settings {a} Privacy & Security {a} Local Network; without it "
                 "connecting to a LAN address fails with \"No route to host\" and live_discover "
                 "hears nothing.".format(a=arrow)]
@@ -1709,22 +1720,23 @@ def claude_machine_network_hints(host: Host, arrow: str = "->") -> List[str]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="install.py",
-        description="Install DarkLive (Ableton Live 12 <-> Claude) on macOS or Windows. "
+        description="Install Ableton Dark MCP (Ableton Live 12 <-> MCP) on macOS or Windows. "
                     "Idempotent: run it again to update -- settings you do not pass again "
                     "(LAN mode, port, allow_eval, beacon, paired host) are kept.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "examples:\n"
             "  python installers/install.py                       # Live + Claude on this machine\n"
+            "  python installers/install.py --client generic      # manual stdio setup\n"
             "  python installers/install.py --network             # Live also reachable from the LAN\n"
             "  python installers/install.py --local               # back to this machine only\n"
             "  python installers/install.py --pair 192.168.1.20 --token TOKEN\n"
-            "                                                     # Claude here, Live on 192.168.1.20\n"
+            "                                                     # MCP client here, Live on 192.168.1.20\n"
             "  python installers/install.py --dry-run             # show what would happen\n"
         ))
     live = parser.add_argument_group("Live side (Remote Script)")
     live.add_argument("--network", action=argparse.BooleanOptionalAction, default=None,
-                      help="LAN mode: the Remote Script listens on 0.0.0.0 so Claude on another "
+                      help="LAN mode: the Remote Script listens on 0.0.0.0 so clients on another "
                            "machine can connect (token enforced, beacon on); --no-network goes "
                            "back to 127.0.0.1 (default: keep the installed setting, first "
                            "install: off)")
@@ -1754,35 +1766,38 @@ def build_parser() -> argparse.ArgumentParser:
     live.add_argument("--no-remote-script", dest="remote_script", action="store_false",
                       help="do not install the Remote Script (a machine without Live)")
 
-    claude = parser.add_argument_group("Claude side (MCP server)")
-    claude.add_argument("--pair", metavar="HOST",
+    client = parser.add_argument_group("MCP server and client setup")
+    client.add_argument("--client", choices=("claude", "generic"), default="claude",
+                        help="claude (default) or generic (print the MCP command, skip client "
+                             "registration, Splice and Ableton Dark MCP skill deployment)")
+    client.add_argument("--pair", metavar="HOST",
                         help="Live runs on HOST (installed there with --network); needs --token")
-    claude.add_argument("--no-desktop", dest="desktop", action="store_false",
+    client.add_argument("--no-desktop", dest="desktop", action="store_false",
                         help="do not touch Claude Desktop's config")
-    claude.add_argument("--desktop-config", metavar="PATH",
+    client.add_argument("--desktop-config", metavar="PATH",
                         help="claude_desktop_config.json to update (default: auto-detect)")
-    claude.add_argument("--no-claude-code", dest="claude_code", action="store_false",
+    client.add_argument("--no-claude-code", dest="claude_code", action="store_false",
                         help="do not register with Claude Code")
-    claude.add_argument("--splice", action=argparse.BooleanOptionalAction, default=True,
+    client.add_argument("--splice", action=argparse.BooleanOptionalAction, default=True,
                         help="also register the official Splice MCP (%s; default on)" % SPLICE_URL)
-    claude.add_argument("--skill", action=argparse.BooleanOptionalAction, default=True,
-                        help="install the DarkLive skill in ~/.claude/skills and build "
+    client.add_argument("--skill", action=argparse.BooleanOptionalAction, default=True,
+                        help="install the Ableton Dark MCP skill in ~/.claude/skills and build "
                              "~/.darklive/%s for Claude Desktop (default on)" % SKILL_ZIP_NAME)
-    claude.add_argument("--no-mcp", dest="mcp", action="store_false",
+    client.add_argument("--no-mcp", dest="mcp", action="store_false",
                         help="do not install/register the MCP server (a Live-only machine)")
-    claude.add_argument("--python", metavar="PATH",
+    client.add_argument("--python", metavar="PATH",
                         help="Python 3.10+ used for the MCP server's virtual environment "
                              "(or, with --no-venv, installed into)")
-    claude.add_argument("--uv", action="store_true",
+    client.add_argument("--uv", action="store_true",
                         help="create the environment and install with uv (can fetch Python); "
                              "later runs reuse uv when it is on PATH")
-    claude.add_argument("--venv-dir", metavar="DIR",
+    client.add_argument("--venv-dir", metavar="DIR",
                         help="virtual environment for the MCP server (default ~/.darklive/venv)")
-    claude.add_argument("--no-venv", action="store_true",
+    client.add_argument("--no-venv", action="store_true",
                         help="pip install into --python / this Python instead of a venv")
-    claude.add_argument("--no-pip", action="store_true",
+    client.add_argument("--no-pip", action="store_true",
                         help="skip pip; use the darklive-mcp that is already installed")
-    claude.add_argument("--no-audio", action="store_true",
+    client.add_argument("--no-audio", action="store_true",
                         help="do not install the audio analysis libraries (numpy, scipy, "
                              "soundfile, pyloudnorm; ~150 MB) behind live_audio_analyze")
 
@@ -1792,7 +1807,7 @@ def build_parser() -> argparse.ArgumentParser:
                                "use --no-mcp --no-remote-script for this skill alone")
     optional.add_argument("--dark-electronics-dir", type=Path, metavar="DIR",
                           help="local skill directory containing SKILL.md "
-                               "(default: .claude/skills/dark-electronics in the package)")
+                               "(default: skills/dark-electronics in the package)")
     parser.add_argument("--dry-run", action="store_true",
                         help="print every action, write nothing")
     parser.add_argument("--version", action="version", version="%(prog)s " + __version__)
@@ -1804,7 +1819,7 @@ def main(argv: Optional[Sequence[str]] = None, host: Optional[Host] = None,
          out: Optional[Callable[[str], None]] = None) -> int:
     """Entry point. ``host``/``runner``/``out`` are injectable for tests."""
     if sys.version_info[:2] < MIN_INSTALLER_PYTHON:
-        sys.stderr.write("DarkLive's installer needs Python 3.9 or newer.\n")
+        sys.stderr.write("The Ableton Dark MCP installer needs Python 3.9 or newer.\n")
         return 1
     if out is None and hasattr(sys.stdout, "reconfigure"):
         try:

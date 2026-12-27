@@ -1,6 +1,6 @@
 """Entry point: ``darklive-mcp`` / ``python -m darklive_mcp``.
 
-Runs the DarkLive MCP server over stdio. **stdout is the MCP channel** — nothing but protocol
+Runs Ableton Dark MCP over stdio. **stdout is the MCP channel** — nothing but protocol
 frames may be written there, so all logging goes to stderr.
 
 Examples::
@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="darklive-mcp",
         description=(
-            "MCP server that lets Claude control Ableton Live 12 through the DarkLive Remote "
+            "Ableton Dark MCP controls Ableton Live 12 over stdio through the DarkLive Remote "
             "Script. Settings precedence: CLI arguments > environment (DARKLIVE_HOST, "
             "DARKLIVE_PORT, DARKLIVE_TOKEN, DARKLIVE_TIMEOUT, DARKLIVE_TOOLSETS) > "
             "~/.darklive/config.json > defaults (127.0.0.1:9879, 10 s, all tools)."
@@ -84,7 +84,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                          toolsets=args.toolsets)
     bridge = BridgeClient.from_config(config)
     log.info(
-        "DarkLive MCP %s -> %s (token %s, timeout %.0fs, config %s)",
+        "Ableton Dark MCP %s -> %s (token %s, timeout %.0fs, config %s)",
         __version__,
         bridge.endpoint,
         "set" if bridge.token else "none",

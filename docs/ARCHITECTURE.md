@@ -1,7 +1,6 @@
-# DarkLive — Architecture Specification
+# Ableton Dark MCP — Architecture Specification
 
-DarkLive lets Claude (Claude Code, Claude Desktop, any MCP client) control **everything** in
-Ableton Live 12: transport, tracks, clips, MIDI notes, audio clips, devices, third‑party plugin
+Any **stdio MCP client** can use Ableton Dark MCP to control Ableton Live 12. Tools cover transport, tracks, clips, MIDI notes, audio clips, devices, third‑party plugin
 parameters, the browser (instruments/effects/plugins/samples/packs/user library/Splice folder),
 automation, arrangement, scenes, mixer, routing, recording and view/navigation.
 
@@ -25,7 +24,7 @@ This document describes how the code is organised and the rules it follows. The 
 │  └────────────────────────┘  │                                             └──────────────┬───────────────┘
 └──────────────────────────────┘                                                            │ stdio (MCP)
                                                                                             ▼
-                                                                    Claude Code / Claude Desktop / Cursor …
+                                                                    Codex / Cursor / Claude Code / Claude Desktop …
                                                                     (+ official Splice remote MCP https://mcp.splice.com/mcp)
 ```
 
@@ -39,7 +38,8 @@ This document describes how the code is organised and the rules it follows. The 
    over TCP and reconnects automatically.
 3. **Installers** (`installers/`) — cross‑platform `install.py` (+ `install.sh` / `install.ps1`
    wrappers) that copies the Remote Script into Live's User Library, writes config, installs the
-   MCP server, and registers it (plus Splice) in Claude Desktop and Claude Code.
+   MCP server and prints the [stdio command](INSTALL.md#other-mcp-clients) with `--client generic`.
+   The default also configures Claude Desktop and Claude Code, including Splice and skill setup.
 4. **Tests** (`tests/`) — a fake `Live` package (`tests/live_stub/`) so Remote Script code is unit
    tested outside Live, plus MCP tool tests against a fake bridge, plus `tests/integration_check.py`
    for a real Live instance.
@@ -49,7 +49,7 @@ This document describes how the code is organised and the rules it follows. The 
 ## 2. Directory layout (authoritative — do not invent other top‑level dirs)
 
 ```
-AbletonPluginClaude/
+DarkLive/
 ├── remote_script/DarkLive/          # copied verbatim into Live's Remote Scripts folder
 │   ├── __init__.py                    # create_instance(c_instance) -> DarkLive
 │   ├── DarkLive.py                  # ControlSurface subclass; lifecycle; main-thread pump
@@ -109,8 +109,8 @@ AbletonPluginClaude/
 │   ├── test_workflow_beat.py          # the 8-bar-beat recipe through the MCP tools on the stub
 │   ├── integration_check.py           # run against real Live; prints PASS/FAIL per capability
 │   └── (dev tools) tests/live_dev.py, tests/live_query.py, tests/dump_live_api.py — dev loop against Live
-├── .claude/skills/darklive/SKILL.md # how Claude should use the tools (workflow tips)
-├── CLAUDE.md  README.md  LICENSE
+├── skills/darklive/SKILL.md # production workflow for MCP clients
+├── AGENTS.md  README.md  LICENSE
 ```
 
 **Shared files** (`registry.py`, `dispatcher.py`, `lom.py`, `serialize.py`, `server.py`,
@@ -212,7 +212,7 @@ support `len()`), raising `BridgeError("not_found", ...)` with the failing segme
 for `DeviceParameter` clamp to `min/max` and support `value`, `str_for_value`), `lom.call(path,
 method, args)`, `lom.describe(path)` (lists properties with current values + types, methods, child
 collections with counts, using `dir()` and skipping private/`add_*_listener`/`remove_*_listener`),
-`lom.children(path)`. Every object summary includes its canonical `path` so Claude can navigate.
+`lom.children(path)`. Every object summary includes its canonical `path` for client navigation.
 
 Track indices refer to `song.tracks` (regular tracks). Return tracks are addressed via
 `song.return_tracks[i]`, master via `song.master_track`. Handlers accept `track` args as an int
@@ -266,7 +266,7 @@ Never serialize raw LOM objects; never include listeners; catch per‑attribute 
   off on localhost unless `"beacon"` is set in config.json. The MCP server's `discovery.py` listens for 3 s
   to list instances (tool `live_discover`); tool `live_connect(host, port, token, persist)`
   switches at runtime (`persist=true` also writes `~/.darklive/config.json`). The beacon is
-  outgoing from the Live machine; the *Claude* machine is the one that must accept incoming UDP
+  outgoing from the Live machine; the *client* machine is the one that must accept incoming UDP
   9889 (firewall), and the Live machine only incoming TCP 9879 (docs/NETWORK.md).
 - Re-running the installer keeps `host` (LAN mode), `port`, `allow_eval`, `beacon` and the MCP
   host/port unless the matching flag is passed (`--network/--no-network`, `--local`, `--port`,
@@ -289,7 +289,7 @@ endpoint, and `live_connect` without a token uses only the token stored for that
 | Remote Scripts (User Library) | `~/Music/Ableton/User Library/Remote Scripts/` | `%USERPROFILE%\Documents\Ableton\User Library\Remote Scripts\` |
 | Live Log.txt | `~/Library/Preferences/Ableton/Live 12.x.x/Log.txt` | `%APPDATA%\Ableton\Live 12.x.x\Preferences\Log.txt` |
 | Claude Desktop config | `~/Library/Application Support/Claude/claude_desktop_config.json` | `%APPDATA%\Claude\claude_desktop_config.json` |
-| DarkLive user config | `~/.darklive/config.json` | `%USERPROFILE%\.darklive\config.json` |
+| MCP server config | `~/.darklive/config.json` | `%USERPROFILE%\.darklive\config.json` |
 
 The User Library location can be changed in Live's preferences; the installer accepts
 `--remote-scripts-dir` and also scans `Library.cfg`/Preferences for a custom path when feasible.
@@ -310,8 +310,8 @@ After copying, the user enables **Preferences → Link, Tempo & MIDI → Control
   `live_cue_add`, `live_browser_load`, `live_lom_get`. Exceptions: `live_tracks_*` (named in the
   original spec) and the system entry points `live_status`, `live_connect`, `live_discover`,
   `live_commands`, `live_log`. `installers/gen_tools_doc.py --check` enforces the rule. There are
-  186 tools (204 bridge commands) — rich tools with optional args instead of dozens of tiny ones. Every tool
-  has a precise docstring (what, args, returns, gotchas) — Claude reads these. `docs/TOOLS.md`
+  188 tools (204 bridge commands) — rich tools with optional args instead of dozens of tiny ones. Every tool
+  has a precise docstring (what, args, returns, gotchas) for MCP clients. `docs/TOOLS.md`
   is generated from the code; every bridge command maps to a tool or to a documented composite.
 - Tools return compact text/JSON: `create_app` hands each tool module a registrar whose `tool()`
   wraps the function so dict/list results leave as ONE compact JSON text (FastMCP would indent
@@ -319,10 +319,10 @@ After copying, the user enables **Preferences → Link, Tempo & MIDI → Control
   paging or filtering args. Tools reject undeclared argument names
   (`server.enforce_declared_arguments` sets `extra=forbid` and `additionalProperties: false`);
   tool modules can be limited with toolsets (`server.TOOLSETS`: minimal, core, production, all).
-  The skill text (`.claude/skills/darklive/SKILL.md`) is also served as the resource
+  The skill text (`skills/darklive/SKILL.md`) is also served as the resource
   `darklive://skill` and the prompt `darklive_workflow` for clients without the skill. Errors from the bridge are returned as clear messages (`Live is not reachable at
   host:port — is Live running with the DarkLive control surface enabled?`), never stack traces.
-- Higher‑level composite tools live next to primitives where it saves Claude round‑trips, e.g.
+- Higher‑level composite tools live next to primitives where it reduces round‑trips, e.g.
   `live_browser_load(query, category="instrument", new_track=true)`,
   `live_clip_write_pattern(...)`, `live_command_batch([...])` (many commands, one undo step),
   `live_plugin_expose(plugin="Serum 2", parameters=["sound_design"])`,
@@ -401,7 +401,7 @@ authority: `tests/dump_live_api.py` writes one from a running Live.
   `song_length` = max(arrangement end, loop end) + 32 beats; playhead, start marker and loop
   brace writes beyond it raise (checked on each write); `song_length` follows the brace
   immediately (a `loop_length` write reaching it moves it 32 beats on; shrinking the brace
-  shrinks it) — DarkLive extends a song this way (`transport.extend_song`, `move_brace`);
+  shrinks it) — Ableton Dark MCP extends a song this way (`transport.extend_song`, `move_brace`);
   cue points and the playhead behind the end hold the length; `continue_playing()` resumes at
   the last stop point and ignores `current_song_time` writes made while stopped;
   `loop_length` < 1 is raised to 1;

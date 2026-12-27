@@ -7,7 +7,7 @@ It mirrors the error envelope of ``docs/PROTOCOL.md``::
      "error": {"type": "not_found", "message": "...", "traceback": "...", "cmd": "tracks.get"}}
 
 MCP tools never let a `BridgeError` escape: they render it with :func:`friendly_error` into a
-single line of plain English that tells Claude (and the user) what to do next. Tracebacks are
+single line of plain English that tells the client (and the user) what to do next. Tracebacks are
 kept on the exception object for logging, but never shown in tool output.
 """
 
@@ -129,7 +129,7 @@ DROPPED_AFTER_ACCEPT = "accepted the connection but closed it before answering"
 
 #: Hint the client adds to a `connection` error on macOS when a LAN host answers "No route to
 #: host" (EHOSTUNREACH): macOS 15+ blocks apps without Local Network permission exactly like that.
-MACOS_LOCAL_NETWORK_HINT = ("macOS 15+: allow Claude Desktop / your terminal under System Settings "
+MACOS_LOCAL_NETWORK_HINT = ("macOS 15+: allow your MCP client or terminal under System Settings "
                             "> Privacy & Security > Local Network, then restart it")
 
 #: Substring of the Remote Script's rejection when its `max_clients` limit is reached
@@ -169,7 +169,7 @@ def friendly_error(err: BridgeError, endpoint: str | None = None) -> str:
             return (
                 f"DarkLive at {where} accepted the connection but closed it before answering. "
                 "Live is running, but it either has the maximum number of DarkLive clients "
-                "connected (close other Claude sessions, or raise \"max_clients\" in the "
+                "connected (close other MCP sessions, or raise \"max_clients\" in the "
                 "config.json next to the Remote Script and restart Live) or the control surface "
                 "is reloading — wait a few seconds and retry."
             )
@@ -235,8 +235,8 @@ def friendly_error(err: BridgeError, endpoint: str | None = None) -> str:
         if _TOO_MANY_CLIENTS in msg.lower():
             return (
                 f"Live at {where} already has the maximum number of DarkLive clients connected "
-                f"({msg}). Close other Claude sessions (each Claude Code session and Claude "
-                "Desktop runs its own DarkLive MCP server), or raise \"max_clients\" in the "
+                f"({msg}). Close other MCP sessions (each client may run "
+                "its own Ableton Dark MCP server), or raise \"max_clients\" in the "
                 "config.json next to the DarkLive Remote Script and restart Live."
             )
         return f"Live refused this right now: {msg}. Check the current state (live_set_snapshot) and adjust."
@@ -271,7 +271,7 @@ def friendly_error(err: BridgeError, endpoint: str | None = None) -> str:
 def error_payload(err: BridgeError, endpoint: str | None = None) -> dict[str, Any]:
     """The dict an MCP tool returns instead of raising: ``{"error": <one line>, "type": ...}``.
 
-    Also carries ``cmd`` when known. Tools return this so Claude sees a readable sentence rather
+    Also carries ``cmd`` when known. Tools return this so the client sees a readable sentence rather
     than an exception, and can branch on ``type`` (e.g. ``"connection"`` → tell the user to start
     Live) without parsing prose.
     """

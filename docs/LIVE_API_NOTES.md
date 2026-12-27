@@ -20,7 +20,7 @@ tools; anything else in the LOM through `live_lom_get/set/call/describe/children
   re-read (`live_set_snapshot`) after structural changes.
 - MIDI pitch: 60 = **C3** in Live's naming (C-2 = 0). The first Drum Rack pad is 36 = C1.
 - LOM objects must be compared with `==`, never `is`; a deleted object compares equal to `None`.
-- Colours: `color_index` 0–69 (Live's palette) or `color` as 0xRRGGBB. Every DarkLive
+- Colours: `color_index` 0–69 (Live's palette) or `color` as 0xRRGGBB. Every Ableton Dark MCP
   `color` argument (tracks, clips, scenes) takes a palette index, `"#RRGGBB"`, `[r, g, b]` or a
   colour name (`"red"`) — one parser, `remote_script/DarkLive/resolve.py`.
 - Time arguments: a number is beats; song positions, loop points and clip lengths also take a
@@ -29,7 +29,7 @@ tools; anything else in the LOM through `live_lom_get/set/call/describe/children
 
 ## 2. Threading, undo, timing
 
-- The LOM may only be touched on Live's main thread. DarkLive queues every command and runs it
+- The LOM may only be touched on Live's main thread. Ableton Dark MCP queues every command and runs it
   from `update_display` (~every 100 ms), so a command takes one Live tick (~10–100 ms).
 - Every mutating command is wrapped in `begin_undo_step()/end_undo_step()` → **one undo step**
   (`live_transport_undo` shows the names). The user's own edits share the stack.
@@ -43,7 +43,7 @@ tools; anything else in the LOM through `live_lom_get/set/call/describe/children
   (`live_command_batch`); next-tick state (playhead, `is_playing`, loop/punch) reads stale inside
   the batch.
 - Live forbids changes from inside listener callbacks ("Changes cannot be triggered by
-  notifications"); DarkLive never does that.
+  notifications"); Ableton Dark MCP never does that.
 - Edition limits (Intro/Lite track or scene counts) raise `Live.Base.LimitationError` →
   `unsupported`.
 
@@ -63,7 +63,7 @@ Read-only or absent: `count_in_duration` (read-only), exclusive arm/solo prefere
 
 **Song length wall.** Live refuses `current_song_time`, `start_time`, the loop brace — and
 therefore new cue points — behind `song.song_length` (end of arrangement material / cue points /
-playhead / loop brace + ~32 beats). DarkLive gets past it: each `loop_length` write may reach
+playhead / loop brace + ~32 beats). Ableton Dark MCP gets past it: each `loop_length` write may reach
 `song_length` and moves it 32 beats further at once (~10 ms per write, verified 12.4.5), so the
 brace is stretched in steps, the position written and the brace put back; a cue point or the
 playhead behind the old end then holds the new length (a start marker alone does not, but stays
@@ -75,21 +75,21 @@ playback last stopped and ignores playhead moves made while stopped.
 
 ### Cue points (locators)
 
-`song.cue_points` is in creation order (DarkLive indexes by time); `CuePoint.name` rw, `time`
+`song.cue_points` is in creation order (Ableton Dark MCP indexes by time); `CuePoint.name` rw, `time`
 read-only — a move is delete + re-create. `set_or_delete_cue()` only acts at the playhead and
 Live moves the playhead on its next tick, so every locator created/deleted away from the playhead
 costs one tick (~0.15 s); the MCP tools follow the bridge's pending/retry protocol automatically
 and `live_cue_layout` places a whole list of sections (at most 64) in one call (8 sections ≈ 2 s).
 Away from the playhead the transport must be stopped — `stop_playback=true` stops, applies and
 continues from where playback stopped. Stopped, Live snaps new locators to the zoom-dependent
-Arrangement grid; DarkLive zooms in, retries and reports `snapped` when even the finest grid
+Arrangement grid; Ableton Dark MCP zooms in, retries and reports `snapped` when even the finest grid
 misses. The Arrangement zoom level cannot be read, so after such a pass it is not always
 restored exactly.
 
 ## 4. Tracks
 
 - Create MIDI/audio/return tracks at an index (`create_midi_track(-1)` = end); delete, duplicate
-  (the copy lands right after; the call returns nothing, DarkLive finds it).
+  (the copy lands right after; the call returns nothing, Ableton Dark MCP finds it).
 - **Cannot**: move a track to another index, create or ungroup **group tracks**, freeze/flatten
   (`is_frozen` is read-only; a frozen track refuses clip/device edits).
 - `arm` exists only where `can_be_armed` (reading it on main/return tracks raises); `fold_state`
@@ -122,7 +122,7 @@ restored exactly.
   only the first; the real docstring lists both, checked read-only on 12.4.5) — `stop()`.
 - **Arrangement clips**: `Track.create_midi_clip(start, length)`, `Track.create_audio_clip(path,
   position)`, `duplicate_clip_to_arrangement(clip, time)`, `delete_clip(clip)`. Moving an
-  arrangement clip = duplicate + delete (DarkLive does this in `live_arrangement_move_clip`).
+  arrangement clip = duplicate + delete (Ableton Dark MCP does this in `live_arrangement_move_clip`).
 - Clip properties: name, colour, loop (`loop_start/loop_end`, `looping`), markers, `muted`,
   launch mode/quantization (`ClipLaunchQuantization`: 0 = global …), legato, velocity amount,
   signature; audio: `warping`, `warp_mode` (0 beats, 1 tones, 2 texture, 3 re-pitch, 4 complex,
@@ -160,7 +160,7 @@ restored exactly.
 - Parameters: `value` (clamped to `min..max`), `is_quantized` + `value_items` (menus/switches),
   `default_value` (continuous only), `str_for_value`/`display_value` (what the knob shows),
   `automation_state`, `re_enable_automation()`. Internal values are often 0–1 even for dB/Hz
-  knobs — DarkLive accepts display text ("250 ms", "1.5 kHz") and finds the value.
+  knobs — Ableton Dark MCP accepts display text ("250 ms", "1.5 kHz") and finds the value.
 - Racks: chains (mute/solo/volume/pan/sends), macros (up to 16, `visible_macro_count`,
   `add_macro/remove_macro`), macro variations (store/recall/delete/randomize), `insert_chain`
   (12.3+). Drum racks: 128 `drum_pads` (topmost rack only), chains with `in_note` (12.3+),
@@ -196,15 +196,15 @@ restored exactly.
 - Roots: `instruments`, `audio_effects`, `midi_effects`, `drums`, `sounds`, `plugins`, `samples`,
   `clips`, `packs`, `user_library`, `current_project`, `max_for_live` (+ lists `user_folders`
   (Places), `colors`). Items have `name`, `uri`, `is_folder`, `is_loadable`, lazy `children`.
-- Walking the browser is slow on big libraries; DarkLive searches with bounded depth, a time
+- Walking the browser is slow on big libraries; Ableton Dark MCP searches with bounded depth, a time
   budget and a cache.
 - `browser.load_item(item)` loads onto the **selected track** (device position follows
-  `device_insert_mode`) or replaces `browser.hotswap_target`. DarkLive selects the target track
+  `device_insert_mode`) or replaces `browser.hotswap_target`. Ableton Dark MCP selects the target track
   first and restores nothing else.
 - **Splice**: Live 12.3+ shows Splice in the browser sidebar, but that section is **not in the
-  Python browser API**. DarkLive uses Splice's official MCP for search/download and imports the
+  Python browser API**. Ableton Dark MCP uses Splice's official MCP for search/download and imports the
   files from disk (`live_splice_import_downloaded`, `live_sample_import`). A Splice folder added to
-  Places becomes searchable via `user_folders`. DarkLive reads Live's `Library.cfg` for the
+  Places becomes searchable via `user_folders`. Ableton Dark MCP reads Live's `Library.cfg` for the
   User Library and for where Live's own Splice downloads go (`SpliceDownloadFolderModeMember` /
   `CustomSpliceDownloadPathMember`), and searches those folders too.
 
@@ -260,7 +260,7 @@ open the lane of automation just written). The Arrangement zoom level is not rea
 | Track/scene count limits | Intro/Lite (raise `LimitationError`) |
 
 Edition: `Live.Application.get_application().get_variant()` → "Suite", "Standard", "Intro",
-"Lite", "Trial", "Beta". DarkLive feature-detects with `hasattr` and answers `unsupported`
+"Lite", "Trial", "Beta". Ableton Dark MCP feature-detects with `hasattr` and answers `unsupported`
 instead of crashing.
 
 ## 12. Not possible through the LOM — and what to do instead
@@ -283,12 +283,12 @@ instead of crashing.
 | Listening to audio (analysis, "does this sound good") | no audio in the API | `live_mixer_meters` (levels, CPU); a Max for Live device that analyses audio (future), or the user's ears |
 | Splice browser section | not in the Python browser | Splice MCP + `live_splice_import_downloaded(files=[...])` |
 | Warping audio precisely, audio-to-MIDI | curated now | `live_clip_warp` (warp markers), `live_clip_convert` (audio → MIDI / Simpler), `live_drumrack_convert` / `live_simpler_action("to_drum_rack")` (§6) |
-| Read the Arrangement zoom level | not in the API (only `zoom_view` steps) | DarkLive cannot restore the exact zoom after a snapped-cue pass; the user re-zooms |
+| Read the Arrangement zoom level | not in the API (only `zoom_view` steps) | Ableton Dark MCP cannot restore the exact zoom after a snapped-cue pass; the user re-zooms |
 | MPE / per-note expression curves | not in the note API | The user draws them |
 
 ### Racks and devices: what the API cannot do (Live 12.4.5 dump + real checks)
 
-Claude gets asked for these; give the answer and the workaround instead of trying tools.
+For these common requests, explain the limitation and offer the workaround before calling tools.
 
 | Wanted ("…") | Why not | What to do instead |
 |---|---|---|
@@ -300,11 +300,11 @@ Claude gets asked for these; give the answer and the workaround instead of tryin
 | **Edit Sampler zones or its samples** (Sampler / "MultiSampler") | Sampler is a plain `Device`: parameters only, no sample, zone or key-map API | Use **Simpler** (`SimplerDevice.sample`, `replace_sample(path)` — `live_simpler_*`, `live_sample_import(mode="simpler")`), or load a Sampler preset from the browser. |
 | **Replace the sample in a Drum Sampler** (`DrumCellDevice`) | Its API exposes `gain` only — no sample or file path | Hot-swap the pad with a sample from the browser (`live_browser_hotswap(track, device, drum_pad=..., query=...)` — verified on 12.4.5: the pad's chain content is replaced by a Simpler holding the sample) or `live_sample_import(mode="simpler")` on a pad chain. |
 | **Arrangement automation of a rack macro / device** | Arrangement lanes cannot be drawn (§9) | `live_automation_record` (records the macro/parameter moves in real time), as §9. |
-| **More than 128 plug-in parameters in one generated rack** | Live crashes on >128 `PluginParameterSettings` (and on a macro index with an empty `MidiControllerRange` slot) | DarkLive refuses above 128; split the wanted parameters or pick the important ones (the Serum 2 "sound_design" group is 120). |
+| **More than 128 plug-in parameters in one generated rack** | Live crashes on >128 `PluginParameterSettings` (and on a macro index with an empty `MidiControllerRange` slot) | Ableton Dark MCP refuses above 128; split the wanted parameters or pick the important ones (the Serum 2 "sound_design" group is 120). |
 
 **Ableton Extensions SDK** (official, 2026, JavaScript/Node, Suite-only, beta): a second layer that
 can do things control-surface scripts cannot (e.g. rendering). Extensions do not auto-start with
-Live; DarkLive does not depend on it. **Computer Use** (Claude operating Live's UI from
+Live; Ableton Dark MCP does not depend on it. **Computer Use** (an agent operating Live's UI from
 screenshots) covers menus and dialogs as a last resort. **Max for Live** devices see the same LOM
 plus audio/MIDI streams (needed for analysis), but require Suite or the add-on.
 
@@ -312,7 +312,7 @@ plus audio/MIDI streams (needed for analysis), but require Suite or the add-on.
 
 - `ClipSlot.fire` has two overloads in 12.4.5: `fire()` and `fire(record_length,
   launch_quantization, force_legato)`. A dump of the API only shows the first
-  line of the docstring, which made it look argument-less; DarkLive calls plain `fire()` unless
+  line of the docstring, which made it look argument-less; Ableton Dark MCP calls plain `fire()` unless
   a record length / launch quantization / legato is asked for, and falls back to `fire()` on
   `TypeError`.
 - Mixer parameter names are real: "Track Volume", "Track Panning", sends "A-<return name>",
