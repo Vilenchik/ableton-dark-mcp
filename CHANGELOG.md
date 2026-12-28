@@ -8,6 +8,11 @@ Remote Script share one version number.
 
 ### Added
 
+- The installer installs the server and both guides independently of the source folder.
+  Re-run the installer to update.
+- Native device curves import a new MIDI track from a trusted Live 12 set or clip.
+  Preview targets before importing. Verified with Serum 2 Macro 1 and Compressor Dry/Wet.
+
 - `live_automation_curve_clip` imports a temporary Live Clip with a native mixer curve.
   Optional Arrangement placement uses the new track.
 

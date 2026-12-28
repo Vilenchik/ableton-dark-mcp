@@ -1102,7 +1102,7 @@ Bridge: `cues.convert_time`
 
 ### curve_clip
 
-Native two-point Session automation on a new MIDI track.
+Native two-point mixer and device automation on a new MIDI track.
 
 #### `live_automation_curve_clip`
 
@@ -1117,8 +1117,11 @@ Create an empty MIDI clip with native automation on a NEW Session track.
 | `name` | str | `"Curve"` |
 | `template` | str \| null | `null` |
 | `time` | float \| null | `null` |
+| `source_track` | int | `0` |
+| `source_slot` | int | `0` |
+| `target_id` | int \| null | `null` |
 
-Bridge: `arrangement.duplicate_clip`, `automation.get`, `browser.load`, `browser.search`, `samples.locations`, `system.status`, `view.show`
+Bridge: `arrangement.duplicate_clip`, `automation.get`, `automation.list`, `browser.load`, `browser.search`, `samples.locations`, `system.status`, `view.show`
 
 <a id="module-devices"></a>
 
@@ -3114,7 +3117,7 @@ Every command registered in the Remote Script (`system.commands` returns the sam
 | `automation.clear` | M | track=null, slot=null, clip=null, parameter=null, device=null, all=false, start=null, end=null | `live_automation_clear` | Clear one clip envelope (optionally a time range) or all envelopes of a clip |
 | `automation.copy` | M | parameter, targets, track=null, slot=null, clip=null, device=null, shift=0.0, scale=1.0, target_parameter=null, clear=true | `live_automation_copy` | Copy one parameter's envelope from a clip to other clips (optional shift/scale) |
 | `automation.get` |  | parameter, track=null, slot=null, clip=null, device=null, start=null, end=null, points=16, step=null, display=false, include_events=false | `live_automation_curve_clip`, `live_automation_get` | Read one envelope of a clip, sampled at N points or a beat grid |
-| `automation.list` |  | track=null, slot=null, clip=null, sample=0, include_available=false, filter=null, limit=200 | `live_automation_clear`, `live_automation_list` | Which parameters have envelopes in a clip (+ what could be automated) |
+| `automation.list` |  | track=null, slot=null, clip=null, sample=0, include_available=false, filter=null, limit=200 | `live_automation_clear`, `live_automation_curve_clip`, `live_automation_list` | Which parameters have envelopes in a clip (+ what could be automated) |
 | `automation.overview` |  | track, include_empty=false | `live_automation_overview` | One-call automation overview of a track: envelopes per clip, automated parameters, re-enable state |
 | `automation.re_enable` | M | track=null, parameter=null, device=null | `live_automation_state` | Re-enable overridden automation for a parameter, a track or the whole song |
 | `automation.record` | M | parameter=null, track=null, device=null, points=null, shape=null, start=null, end=null, low=0.0, high=1.0, normalized=null, period=null, cycles=null, phase=0.0, duty=0.5, curve=1.0, seed=null, mode="linear", preroll=1.0, action="start" | `live_automation_record` | Record ARRANGEMENT track automation: play the song through a range while moving a parameter (Arrangement Record + Automation Arm) |

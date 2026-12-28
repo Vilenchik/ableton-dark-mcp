@@ -145,6 +145,27 @@ def test_read_only(mock_tool):
     assert calls == ["system.status"]
 
 
+def test_device_preview_and_nested_serum_macro(mock_tool, tmp_path):
+    from test_native_device_clip import _XML as device_xml
+
+    invoke, replies, calls = mock_tool
+    source = tmp_path / "source.als"
+    source.write_bytes(gzip.compress(device_xml))
+    args = dict(parameter="device", template=str(source), source_track=1, source_slot=1)
+    assert invoke(**args, points=[])["targets"][0]["target_id"] == 24295
+    assert not calls
+    parameter = "song.tracks[7].devices[0].chains[0].devices[0].parameters[1]"
+    replies["automation.list"] = {"envelopes": [{"path": parameter}]}
+    replies["automation.get"] = {
+        "parameter": {"name": "Macro 1", "device": "Rack > Serum 2", "max": 1},
+        "has_envelope": True, "events": [[0, .12], [3, .7]], "values": [.12, .62, .7],
+    }
+    replies["arrangement.duplicate_clip"] = {"envelopes": {"copied": True}}
+    result = invoke(**args, target_id=24295, points=[[0, 12], [3, 70]], time=8)
+    assert result["verified"] and result["stage"] == "done"
+    assert gzip.decompress(source.read_bytes()) == device_xml
+
+
 def test_timeout(mock_tool):
     invoke, replies, calls = mock_tool
     replies["browser.search"] = {"results": [{"name": "PLG_other.alc", "uri": "wrong"}]}

@@ -1,4 +1,4 @@
-"""Native two-point Session automation on a new MIDI track."""
+"""Native two-point mixer and device automation on a new MIDI track."""
 
 import math
 import os
@@ -20,8 +20,8 @@ def _number(value):
 
 
 def _validate(parameter, points, length, bend, time, name):
-    if parameter not in ("pan", "volume"):
-        raise ValueError("parameter must be pan or volume")
+    if parameter not in ("pan", "volume", "device"):
+        raise ValueError("parameter must be pan, volume or device")
     if not name.strip() or any(ord(c) < 32 for c in name):
         raise ValueError("Use a nonempty clip name without control characters")
     if not _number(length) or length <= 0 or not _number(bend) or not -1 <= bend <= 1:
@@ -32,15 +32,23 @@ def _validate(parameter, points, length, bend, time, name):
                                    all(_number(x) for x in p) for p in points):
         raise ValueError("Expected exactly two finite [beat, value] pairs")
     (start, a), (end, b) = points
+    if parameter == "device":
+        if not 0 <= start < end <= length or a == b:
+            raise ValueError("Use increasing beats in 0..length and two different values")
+        return
     low = -1 if parameter == "pan" else 0
     if not 0 <= start < end <= length or not low <= a <= 1 or not low <= b <= 1:
         raise ValueError(f"Require 0 <= start < end <= length and raw {parameter} in {low}..1")
 
 
-def _prepare(locations, template, name, parameter, length, points, bend):
+def _clip_path(locations):
     library = next((Path(p["path"]) for p in locations["user_library"] if p["exists"]), None)
     if library is None or not library.is_absolute() or not library.is_dir():
         raise FileNotFoundError("No local User Library found")
+    return library / "Clips" / f"PLG_{uuid4().hex}.alc"
+
+
+def _prepare(locations, template, name, parameter, length, points, bend):
     if template is None:
         core = locations.get("core_library")
         if not core or not core["exists"]:
@@ -53,7 +61,7 @@ def _prepare(locations, template, name, parameter, length, points, bend):
     if not source.is_file():
         raise FileNotFoundError(f"Missing template: {source}")
     data = build_curve_clip(source.read_bytes(), name, parameter, length, points, bend)
-    return library / "Clips" / f"PLG_{uuid4().hex}.alc", data
+    return _clip_path(locations), data
 
 
 def _find(call, path):
@@ -106,7 +114,9 @@ def register(mcp, bridge):
     @mcp.tool()
     def live_automation_curve_clip(parameter: str, points: list, length: float = 4,
                                    bend: float = 0.75, name: str = "Curve",
-                                   template: str | None = None, time: float | None = None) -> Any:
+                                   template: str | None = None, time: float | None = None,
+                                   source_track: int = 0, source_slot: int = 0,
+                                   target_id: int | None = None) -> Any:
         """Create an empty MIDI clip with native automation on a NEW Session track.
 
         Pass exactly two [[beat,value],[beat,value]] points in 0..length beats.
@@ -115,6 +125,12 @@ def register(mcp, bridge):
         Switches to Session and waits for indexing. Optional time copies the verified
         clip to Arrangement in beats without replacement. Check partial results before
         retrying. No track is rolled back. Readback checks endpoints, not curve handles.
+
+        For parameter="device", supply a trusted local Live 12 .als or .alc template
+        and zero-based source_track and source_slot. Pass points=[] without target_id
+        to list saved device targets. Repeat with target_id and two points to import
+        a new track with the saved device chain. Use raw file values (Serum macros
+        0..100). Source files are read only. The imported chain can load plug-ins.
         """
         result = {"stage": "validate", "partial": False}
         owned = None
@@ -127,12 +143,32 @@ def register(mcp, bridge):
             return reply
 
         try:
+            if parameter == "device":
+                from ..native_clip import build_device_clip, device_targets
+
+                source = Path(template or "").expanduser()
+                if not source.is_absolute() or source.suffix.lower() not in (".als", ".alc"):
+                    raise ValueError("Supply an absolute path to a trusted .als or .alc")
+                if source_track < 0 or source_slot < 0:
+                    raise ValueError("Use zero-based source_track and source_slot")
+                if source.stat().st_size > 64 * 1024 * 1024:
+                    raise ValueError("The Live template exceeds 64 MiB")
+                saved = source.read_bytes()
+                if target_id is None:
+                    return {"source_track": source_track, "targets": device_targets(saved, source_track)}
+            elif target_id is not None or source_track or source_slot:
+                raise ValueError("Source indices and target_id require parameter='device'")
             _validate(parameter, points, length, bend, time, name)
             if call("system.status")["config"]["read_only"]:
                 return tool_error("DarkLive is read-only", "forbidden", "browser.load")
             locations = call("samples.locations")
             result["stage"] = "prepare"
-            path, data = _prepare(locations, template, name, parameter, length, points, bend)
+            if parameter == "device":
+                path = _clip_path(locations)
+                data = build_device_clip(saved, name, source_track, source_slot, target_id,
+                                         length, points, bend)
+            else:
+                path, data = _prepare(locations, template, name, parameter, length, points, bend)
             result["stage"] = "stage_file"
             path.parent.mkdir(exist_ok=True)
             with path.open("xb") as file:
@@ -145,10 +181,23 @@ def register(mcp, bridge):
             load = call("browser.load", uri=uri)
             result["load"] = load
             clip = result["clip"] = _new_clip(load)
-            readback = call("automation.get", clip=clip, parameter=parameter,
+            address = parameter
+            if parameter == "device":
+                envelopes = call("automation.list", clip=clip)["envelopes"]
+                if len(envelopes) != 1 or not envelopes[0].get("path"):
+                    raise RuntimeError("Expected one imported device envelope")
+                address = envelopes[0]["path"]
+            readback = call("automation.get", clip=clip, parameter=address,
                             start=0, end=length + 0.0001, points=16, include_events=True)
             result["automation"] = readback
-            _verify(readback, points, parameter)
+            expected = points
+            if parameter == "device":
+                info = readback["parameter"]
+                # The exposed VST3 parameter reports a fraction of the saved percentage.
+                if (re.fullmatch(r"Macro [1-8]", info["name"])
+                        and "Serum" in info["device"] and info["max"] == 1):
+                    expected = [[beat, value / 100] for beat, value in points]
+            _verify(readback, expected, parameter)
             result["verified"] = True
             if time is not None:
                 result["arrangement"] = call("arrangement.duplicate_clip", clip=clip,
