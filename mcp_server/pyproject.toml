@@ -44,9 +44,13 @@ audio = ["numpy>=1.24", "scipy>=1.10", "soundfile>=0.12", "pyloudnorm>=0.1.1"]
 [project.scripts]
 darklive-mcp = "darklive_mcp.__main__:main"
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["darklive_mcp*"]
+[tool.setuptools]
+packages = [
+    "darklive_mcp", "darklive_mcp.compose", "darklive_mcp.serum2",
+    "darklive_mcp.tools", "darklive_mcp.guides",
+]
+package-dir = { "darklive_mcp.guides" = "../skills/darklive" }
 
 [tool.setuptools.package-data]
 darklive_mcp = ["py.typed", "serum2/*.json"]
+"darklive_mcp.guides" = ["SKILL.md", "PRODUCTION.md"]

@@ -39,7 +39,7 @@ Live's embedded Python runs the Remote Script — nothing to install inside Live
 2. In Terminal:
 
    ```bash
-   cd ~/Code                                   # anywhere you like; keep the folder (editable install)
+   cd ~/Code                                   # any working directory
    git clone https://github.com/Vilenchik/ableton-dark-mcp.git DarkLive       # or unzip a bundle (installers/bundle.py)
    cd DarkLive
    ./installers/install.sh --client generic --dry-run           # optional: see what will happen
@@ -108,8 +108,8 @@ the effective values and which ones were "kept from the previous install".
    override pointing at another machine never receives the file's token — pass `--token` /
    `DARKLIVE_TOKEN` for it, or persist it with `live_connect`.
 5. **Installs the MCP server**: creates `~/.darklive/venv` with a Python 3.10+ and runs
-   `pip install -e <repo>/mcp_server` in it (editable: `git pull` updates the code; re-run the
-   installer when dependencies change). The console script is
+   `pip install <repo>/mcp_server` in it. The installer installs the server and both guides
+   independently of the source folder. Re-run the installer to update. The console script is
    `~/.darklive/venv/bin/darklive-mcp` (Windows: `…\venv\Scripts\darklive-mcp.exe`).
    A venv made with `--uv` gets pip too (`uv venv --seed`), and later runs use uv again when it is
    on PATH. The installer only ever deletes and recreates a venv it created itself.
@@ -302,8 +302,8 @@ Re-running the installer on either machine (for an update) keeps LAN mode and th
 
 ## Getting Ableton Dark MCP onto the other computer
 
-The installer runs from a local checkout or extracted bundle on **each** computer, and the MCP server is installed
-*editable* from that folder — so it must stay where it is.
+Run the installer from a local checkout or extracted bundle on **each** computer.
+After installation the server runs from its Python environment.
 
 - **With git** (the repository has a remote you can reach from both computers): `git clone` on
   each, `git pull` + re-run the installer to update.
@@ -314,17 +314,15 @@ The installer runs from a local checkout or extracted bundle on **each** compute
   python installers/bundle.py                 # -> dist/DarkLive-<version>.zip
   ```
 
-  On the other computer unzip it into a permanent folder (e.g. `C:\Users\you\Code\DarkLive`
-  or `~/Code/DarkLive` — **not** Downloads, which you might clean up) and run the installer
-  there. The ZIP contains the Remote Script, MCP server, installers, docs, tests and the skill —
+  On the other computer unzip it and run the installer there.
+  The ZIP contains the Remote Script, MCP server, installers, docs, tests and the skill —
   never caches, virtual environments, git data or a developer `config.json` with a token.
 - **Keep both computers on the same version**: after changing the code on one, bundle (or pull)
   again, unzip over the old folder on the other one and re-run the installer (token and settings
   are kept). `live_status` shows both versions: the Remote Script's (`bridge_version`) and the
   MCP server's (`mcp_host.version`, also `darklive-mcp --version`).
-- **Moved or deleted the folder?** The MCP server fails to start (the editable install
-  points at the old place). Re-run the installer from the new folder — it re-links everything
-  and says where the previous install came from.
+- **Upgrading from an editable installation?** Run the new installer once before moving
+  the old checkout. Restart the MCP client to load the installed package.
 
 ## Firewall
 
@@ -429,7 +427,7 @@ Capabilities → Skills).
    always token-protected) and LAN mode is impossible (a network host without a token falls back
    to localhost). Generate a token with `python -c "import secrets; print(secrets.token_hex(16))"`
    and put the same token in both config files.
-3. `python -m venv ~/.darklive/venv && ~/.darklive/venv/bin/pip install -e mcp_server`
+3. `python -m venv ~/.darklive/venv && ~/.darklive/venv/bin/pip install ./mcp_server`
 4. Put `{"host": "127.0.0.1", "port": 9879, "token": "<token>"}` in `~/.darklive/config.json`, or
    pass `--host/--port/--token` / `DARKLIVE_HOST/PORT/TOKEN` to `darklive-mcp`. The top-level
    token belongs to that file's host:port only; `live_connect(persist=true)` stores further

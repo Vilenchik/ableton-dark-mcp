@@ -97,8 +97,11 @@ Guide: darklive://skill or darklive_workflow. Mix: darklive://production.
 """
 
 
-#: Shared production workflow in an editable checkout.
-SKILL_PATH = Path(__file__).resolve().parents[2] / "skills" / "darklive" / "SKILL.md"
+_PACKAGE = Path(__file__).resolve().parent
+_GUIDES = _PACKAGE / "guides"
+if not _GUIDES.is_dir() and _PACKAGE.parent.name == "mcp_server":
+    _GUIDES = _PACKAGE.parent.parent / "skills" / "darklive"
+SKILL_PATH = _GUIDES / "SKILL.md"
 SKILL_URI = "darklive://skill"
 #: The musical companion of the skill (song structure, build-ups, effects, mixing).
 PRODUCTION_PATH = SKILL_PATH.with_name("PRODUCTION.md")

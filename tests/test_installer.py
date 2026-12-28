@@ -373,11 +373,11 @@ def test_full_install_on_macos(tmp_path):
     user = read(host.home / ".darklive" / "config.json")
     assert user == {"host": "127.0.0.1", "port": 9879, "token": config["token"]}
 
-    # venv + editable pip install
+    # venv + regular pip install
     venv = host.home / ".darklive" / "venv"
     assert runner.commands("-m venv " + str(venv))
     pip = runner.commands("pip install")[0]
-    assert pip[0] == str(venv / "bin" / "python") and pip[-2:] == ["-e", str(REPO / "mcp_server")]
+    assert pip[0] == str(venv / "bin" / "python") and pip[-1] == str(install.MCP_SOURCE)
     exe = str(venv / "bin" / "darklive-mcp")
 
     # Claude Desktop: merged, nothing clobbered, backup kept
@@ -732,13 +732,25 @@ def test_missing_executable_falls_back_to_python_m(tmp_path):
     assert "WARNING" in out
 
 
+@pytest.mark.parametrize("flags", [[], ["--uv"], ["--no-venv"], ["--uv", "--no-venv"], ["--no-audio"]])
+def test_regular_install_and_separate_audio(tmp_path, flags):
+    host = mac_host(tmp_path, which={"uv": "/fake/uv"})
+    code, out, runner = run_install(host, flags + ["--no-desktop", "--no-claude-code"])
+    assert code == 0, out
+    server, *audio = runner.commands("pip install")
+    assert server[-1] == str(install.MCP_SOURCE)
+    assert not {"-e", "--editable"}.intersection(server)
+    base = server[:-3] if "--uv" in flags else server[:-1]
+    assert audio == ([] if "--no-audio" in flags else [base + list(install.AUDIO_PACKAGES)])
+
+
 def test_uv_mode(tmp_path):
     host = mac_host(tmp_path, which={"uv": "/fake/uv"})
     code, out, runner = run_install(host, ["--uv", "--no-desktop", "--no-claude-code"])
     assert code == 0, out
     venv = host.home / ".darklive" / "venv"
     assert runner.commands("/fake/uv venv --seed --python")  # --seed: pip for later runs
-    assert runner.commands("/fake/uv pip install --python %s -e" % (venv / "bin" / "python"))
+    assert runner.commands("/fake/uv pip install --python %s --reinstall-package darklive-mcp" % (venv / "bin" / "python"))
     code, out, _ = run_install(mac_host(tmp_path / "x"), ["--uv"])
     assert code == 1 and "uv" in out
 
@@ -861,7 +873,7 @@ def test_venv_without_pip_is_installed_with_uv_when_available(tmp_path):
     runner = FakeRunner(host, fail={"-m pip --version": 1})
     code, out, _ = run_install(host, ["--no-desktop", "--no-claude-code"], runner=runner)
     assert code == 0, out
-    assert runner.commands("/fake/uv pip install --python %s -e" % python)
+    assert runner.commands("/fake/uv pip install --python %s --reinstall-package darklive-mcp" % python)
     assert not runner.commands("-m pip install")
 
 

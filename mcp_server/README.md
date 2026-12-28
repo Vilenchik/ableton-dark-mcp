@@ -12,7 +12,7 @@ MCP client ──stdio──> darklive-mcp  ──TCP 9879 JSON-lines──>  Ab
 ## Install
 
 ```bash
-pip install -e mcp_server          # from the repository root
+pip install ./mcp_server          # from the repository root
 darklive-mcp --version
 ```
 

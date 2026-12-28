@@ -6,9 +6,7 @@ For the two-machine setup (e.g. Live on a Windows PC, an MCP client on a Mac) wi
     python installers/bundle.py                     # -> dist/DarkLive-<version>.zip
     python installers/bundle.py --output D:/DarkLive.zip
 
-On the other computer: unzip it into a folder you keep (the MCP server is installed *editable*
-from that folder -- moving or deleting it later breaks Ableton Dark MCP until you re-run the
-installer from the new place), then run ``installers/install.sh`` / ``install.ps1`` there.
+On the other computer: unzip it, then run ``installers/install.sh`` / ``install.ps1`` there.
 To update: build a new ZIP, unzip it over the old folder (or into a new one) and re-run the
 installer -- it keeps the token and every setting.
 
@@ -119,7 +117,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     files = build(output)
     size = output.stat().st_size
     print("wrote %s (%d files, %.1f MB)" % (output, len(files), size / 1e6))
-    print("On the other computer: unzip it into a folder you keep, then run "
+    print("On the other computer: unzip it, then run "
           "installers/install.sh (macOS) or installers\\install.ps1 (Windows) from it.")
     return 0
 

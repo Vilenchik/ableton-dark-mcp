@@ -15,7 +15,7 @@ What it does -- every step is idempotent, so run it again after ``git pull`` to 
 4. Writes ``~/.darklive/config.json`` for the MCP server (host = 127.0.0.1, the Live machine
    given with ``--pair``, or the host already there -- e.g. persisted by ``live_connect``; same
    token).
-5. Installs the MCP server (``pip install -e mcp_server``) into ``~/.darklive/venv`` (or with
+5. Installs the MCP server (``pip install ./mcp_server``) into ``~/.darklive/venv`` (or with
    ``--uv``, ``--python``, ``--no-venv``) and locates the ``darklive-mcp`` executable.
 6. By default, registers it in Claude Desktop (``claude_desktop_config.json``, merged -- other servers are
    never touched) and in Claude Code (``claude mcp add --scope user``), plus the official Splice
@@ -917,9 +917,7 @@ class Installer(Ops):
         self.info("repository: %s" % REPO_ROOT)
         previous_repo = self.previous_manifest.get("repo")
         if previous_repo and previous_repo != str(REPO_ROOT):
-            self.info("the previous install came from %s -- Ableton Dark MCP now runs from this folder "
-                      "(keep it where it is: the MCP server is an editable install)"
-                      % previous_repo)
+            self.info("the previous install came from %s" % previous_repo)
 
     # -- remote script -----------------------------------------------------
     def locate_remote_scripts(self) -> Optional[Path]:
@@ -1287,7 +1285,7 @@ class Installer(Ops):
         return python
 
     def pip_install(self, python: Path, uv: Optional[str]) -> None:
-        """``pip install -e mcp_server`` (or ``uv pip install``).
+        """``pip install ./mcp_server`` (or ``uv pip install``).
 
         Without uv, a venv that has no pip (created by ``uv venv`` without ``--seed``) is
         handled: ``uv pip install`` when uv is on PATH, else ``python -m ensurepip`` first.
@@ -1311,10 +1309,12 @@ class Installer(Ops):
                             "virtual environment so the installer recreates it."
                             % (python, seeded.returncode, tail(seeded.output)))
         if uv:
-            argv = [uv, "pip", "install", "--python", str(python), "-e", str(MCP_SOURCE)]
+            base = [uv, "pip", "install", "--python", str(python)]
+            # Refresh the local wheel even when the version has not changed.
+            argv = base + ["--reinstall-package", MCP_DIST, str(MCP_SOURCE)]
         else:
-            argv = [str(python), "-m", "pip", "install", "--disable-pip-version-check",
-                    "-e", str(MCP_SOURCE)]
+            base = [str(python), "-m", "pip", "install", "--disable-pip-version-check"]
+            argv = base + [str(MCP_SOURCE)]
         result = self.run(argv, timeout=1800.0)
         if not result.ok:
             hint = ""
@@ -1323,13 +1323,13 @@ class Installer(Ops):
                         "--no-venv so the installer uses its own virtual environment")
             raise InstallError("installing the MCP server failed (exit %d)%s:\n%s"
                                % (result.returncode, hint, tail(result.output)))
-        self.info("installed %s (editable) from %s" % (MCP_DIST, MCP_SOURCE))
+        self.info("installed %s (wheel) from %s" % (MCP_DIST, MCP_SOURCE))
         if getattr(self.args, "no_audio", False):
             self.info("--no-audio: live_audio_analyze stays off until its libraries are added")
             return
         # Optional: the libraries behind live_audio_analyze. Never fatal -- the server runs
         # without them and the tool answers with the pip command.
-        audio = self.run(argv[:-2] + list(AUDIO_PACKAGES), timeout=1800.0)
+        audio = self.run(base + list(AUDIO_PACKAGES), timeout=1800.0)
         if audio.ok:
             self.info("installed the audio analysis libraries (%s)" % ", ".join(AUDIO_PACKAGES))
         else:
