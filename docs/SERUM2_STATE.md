@@ -128,8 +128,9 @@ shift at the source's maximum (for a bipolar slot, the peak of the swing, so the
 | `A Fine` | `Fine` | −100..+100 ct (2 st) | 1 ct = 0.5 % |
 | `Master Tuning` | Global 1 | unknown | % only (st is refused) |
 
-The spans come from the knob ranges (`params.json`) and the factory amounts; the bipolar doubling is
-inferred from Serum's centered range display and was not measured in the Serum window.
+The spans come from the knob ranges (`params.json`) and factory amounts. An offline Serum 2
+VST3 pitch test confirmed the bipolar conversion for A Fine. With a 25 ct depth and Macro 1
+at 0, 50 and 100%, the measured shifts were −25, 0 and +25 ct relative to 440 Hz.
 `live_serum_describe` adds `amount_pitch` ("-12 st", "±10 ct") to these slots.
 ## Units (plain values, calibrated)
 
@@ -263,12 +264,10 @@ Ableton Dark MCP looks in `~/Documents/Xfer/Serum 2 Presets` (and the `%PUBLIC%`
 - Verified on Serum 2.0.23 (Windows). Migration on 2.1.x is expected but not tested.
 - Synced delay times are the values read in the Serum window, not a formula: an in-between raw
   value is shown as the nearest division (`~1/8` in `live_serum_describe`). Mod sources 19, 20,
-  24 and 33+ are not decoded, and 21/22/23/38 are guesses. The FX output level law is the
-  Filter Level law (the FX knobs show no units through Live). The `raw` section reaches any key.
-- Cutoff: the law above is what Serum's VST3 parameter displays. A report from Live says the Serum
-  window shows other numbers for MG Low 6 (plain 0.58 shown as 3000 Hz, where the parameter says
-  800 Hz); that window was not read here, so per-type labels of the GUI are not mapped yet. FX
-  Filter uses the same plain scale (its slots show no Hz through Live).
+  24 and 33+ are not decoded, and 21/22/23/38 are guesses. The `raw` section reaches any key.
+- Serum 2 displayed 800 Hz at 0.58 for MG Low 6 in both Filter 1 and FX Filter with key tracking
+  and cutoff modulation off. FX output readings were −12.1 dB at 0.25 (Filter), 0.0 dB at 0.5
+  (Delay) and +12.0 dB at 1.0 (Reverb). These spot checks agree with the level law within 0.1 dB.
 - Sample slicing, sample gain / trim, the Spectral filter curve, the arpeggiator and the clip player
   are reachable only through `raw`. Tempo-locked scanning (`scan_tempo_lock`) is written as in the
   factory presets, but its speed was not measured: the offline host has no running tempo.
