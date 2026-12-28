@@ -83,6 +83,8 @@ TOOL_NAMES = sorted(t.name for t in asyncio.run(_APP.list_tools()))
 
 #: Arguments for tools that need some (everything else is called with no arguments).
 SAMPLE_ARGS = {
+    "live_automation_curve_clip": {"parameter": "pan", "points": [[0, -1], [4, 1]],
+                                   "template": "relative.alc"},
     # DarkLive extras
     "live_serum_patch": {"patch": {"osc": {"A": {"level": "-6 dB"}}}, "dry_run": True},
     "live_serum_describe": {"source": "set in the test"},
@@ -245,6 +247,7 @@ NEEDS_PLUGIN = {"live_plugin_get", "live_plugin_presets", "live_plugin_parameter
 
 #: Tools whose sample call is expected to stop at the tool's own validation (reason).
 TOOL_SIDE_REFUSAL = {
+    "live_automation_curve_clip": "avoid writing to a real User Library (see test_curve_clip_tool)",
     "live_sample_upload": "a real upload would write into this machine's DarkLive sample "
                           "inbox (covered with a temporary inbox in test_samples)",
 }

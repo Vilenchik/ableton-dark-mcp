@@ -249,7 +249,8 @@ TOOLSETS: dict[str, tuple[str, ...]] = {
     "core": _CORE,
     # core + arrangement, automation, racks, plug-ins, samples/Splice, recording, routing and
     # the theory/audio analysis.
-    "production": _CORE + ("arrangement", "automation", "racks", "plugins", "plugin_racks",
+    "automation": ("automation", "curve_clip"),
+    "production": _CORE + ("arrangement", "automation", "curve_clip", "racks", "plugins", "plugin_racks",
                            "samples", "splice", "record", "routing", "analysis"),
 }
 

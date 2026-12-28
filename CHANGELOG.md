@@ -8,6 +8,9 @@ Remote Script share one version number.
 
 ### Added
 
+- `live_automation_curve_clip` imports a temporary Live Clip with a native mixer curve.
+  Optional Arrangement placement uses the new track.
+
 - `live_automation_bend` edits existing Arrangement segments in the saved Live 12 set.
   Stop and save first. Review the preview hash and recovery path before confirming.
   Reopen immediately after a write. File edits are outside Live Undo.

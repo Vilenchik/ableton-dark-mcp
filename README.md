@@ -16,15 +16,14 @@ Create MIDI clips, design Serum 2 patches, automate plug-ins, arrange tracks and
 
 ## Highlights
 
-- **189 tools** — tracks, clips, notes, devices, browser, arrangement, routing, recording, plus raw Live Object Model access.
+- **190 tools** — tracks, clips, notes, devices, browser, arrangement, routing, recording, plus raw Live Object Model access.
 - **Musical input** — drums by pad name, chords from symbols or Roman numerals, values in dB, Hz, ms.
 - **Plug-ins without Configure** — Serum 2, Pro-Q 4, Ozone, Neutron, RC-20, ShaperBox, Valhalla ([list](docs/PLUGINS.md)).
 - **Analysis** — theory check for MIDI; LUFS, spectrum and stereo of a bounce, against a reference.
-- **Arrangement automation** — record live or bend existing segments in a saved Live 12 set.
-  For [native bends](docs/TOOLS.md#live_automation_bend), stop playback and save the set.
-  Preview the exact edit, then repeat it with `confirm=true` and the preview's `sha256`.
-  Immediately reopen the set in Live. Saving from the old window overwrites the bends.
-- **Safe** — Live Undo covers in-memory changes. Native bends edit the file directly and cannot
+- **[Native automation](docs/TOOLS.md#live_automation_curve_clip)** — Create a two-point pan or volume curve on a new MIDI track without reopening Live.
+  For existing Arrangement segments, preview the [saved-set edit](docs/TOOLS.md#live_automation_bend) and reopen immediately after applying it.
+  Stop and save before previewing. Confirm with `confirm=true` and the preview's `sha256`.
+- **Safe** — Live Undo covers in-memory changes. Saved-set edits change the file directly and cannot
   be undone in Live. Deletion requires confirmation and the bridge requires a token.
 - **Two computers and Splice** — Live and the AI app on different machines ([network](docs/NETWORK.md)); samples via Splice's MCP.
 
@@ -120,7 +119,7 @@ Ableton Dark MCP has two parts:
 
 - **A script inside Live** (`remote_script/`). Live loads it like the script for a MIDI
   controller. It carries out commands in your set: create a track, write notes, turn a knob.
-- **An MCP server** (`mcp_server/`). It gives your AI app 189 tools such as `live_tracks_create` or
+- **An MCP server** (`mcp_server/`). It gives your AI app 190 tools such as `live_tracks_create` or
   `live_clip_write_chords` and passes each call to the script in Live.
 
 Example: you ask for *"a pad playing Am–F–C–G"*. The AI app calls `live_browser_load` to load a
@@ -131,7 +130,7 @@ Technical details: [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [PROTOCOL.md](docs
 
 ## Tools
 
-189 tools. Full list with arguments: [docs/TOOLS.md](docs/TOOLS.md).
+190 tools. Full list with arguments: [docs/TOOLS.md](docs/TOOLS.md).
 
 | Area | What the AI can do |
 |---|---|

@@ -223,6 +223,10 @@ restored exactly.
   an **instrument (Operator) on the track** the copy had no envelopes at all, mixer ones
   included, right away and 2 s later. `live_arrangement_duplicate_clip` / `_move_clip` therefore
   report `envelopes: {source, copied}` and a note when they were lost.
+- **Native Session curves** on Live 12.4.6 can enter the set through a temporary Live Clip.
+  Browser import creates a new track. Track Panning retained two points and identical samples
+  after Session duplication and Arrangement placement on an empty MIDI track. With Utility,
+  the curve moved to track automation. Check the parameter at the song position in that case.
 - **Native Arrangement bends** on Live 12.4.6 were verified visually and after saving again.
   `live_automation_bend` updates the four CurveControl fields on the left FloatEvent in the saved
   set. Save and stop first. Inspect the lane and preview its changes, obtain permission for the
